@@ -2,14 +2,13 @@ import React, { useEffect, useState } from 'react';
 import ProfilKantor from './ProfilKantor';
 import AlumniList from './AlumniList';
 import AktivitasPage from './AktivitasPage';
-import ListKomentar from './ListKomentar';
-import FormKomentar from './FormKomentar';
+
 import { ArrowRight, LayoutDashboard } from 'lucide-react';
 
 function BerandaPage({ token, user, onOpenAuth, activeSection, setActiveSection, onSelectAktivitas, onGoToDashboard }) {
   const [berandaData, setBerandaData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [refreshKomentar, setRefreshKomentar] = useState(0);
+
 
   useEffect(() => {
     fetch('http://127.0.0.1:8000/api/beranda', {
@@ -120,21 +119,7 @@ function BerandaPage({ token, user, onOpenAuth, activeSection, setActiveSection,
       <AlumniList />
       <AktivitasPage onOpenAuth={onOpenAuth} onSelectAktivitas={onSelectAktivitas} />
       
-      <div className="section-container" id="komentar-aplikasi">
-        <div className="section-header">
-          <div>
-            <span className="section-badge">Pengalaman & Feedback</span>
-            <h2 className="section-title">Ulasan & Kesan Peserta Magang</h2>
-          </div>
-        </div>
-        <div className="komentar-wrapper">
-          <FormKomentar
-            onCommentAdded={() => setRefreshKomentar(prev => prev + 1)}
-            onOpenAuth={onOpenAuth}
-          />
-          <ListKomentar refreshTrigger={refreshKomentar} />
-        </div>
-      </div>
+      {/* Section Ulasan & Rating dihapus sesuai permintaan */}
     </div>
   );
 }

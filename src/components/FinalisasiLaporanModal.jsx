@@ -14,11 +14,10 @@ export default function FinalisasiLaporanModal({
   const [sourcePdf, setSourcePdf] = useState(null);
   const [signature, setSignature] = useState(null);
   const [pageCount, setPageCount] = useState(0);
-  const [assetsConfigured, setAssetsConfigured] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
+  const [showFullScreen, setShowFullScreen] = useState(false);
   const [generatedFile, setGeneratedFile] = useState(null);
   const [isLoadingSource, setIsLoadingSource] = useState(true);
-  const [isLoadingAssets, setIsLoadingAssets] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [sourceLabel, setSourceLabel] = useState('PDF yang diunggah');
   const [error, setError] = useState('');
@@ -36,42 +35,6 @@ export default function FinalisasiLaporanModal({
     setPageCount(totalPages);
     setSourceLabel(label);
   };
-
-  useEffect(() => {
-    let active = true;
-    const loadAssets = async () => {
-      try {
-        const response = await api.get(`${endpoint}/pdf-assets`);
-        const configured = Boolean(response.data?.data?.configured);
-
-        if (configured) {
-          const signatureResponse = await api.get(`${endpoint}/pdf-assets/signature`, {
-            responseType: 'blob',
-          });
-          if (!active) return;
-
-          setSignature(new File(
-            [signatureResponse.data],
-            'signature',
-            { type: signatureResponse.data.type || 'image/png' }
-          ));
-        }
-
-        if (active) setAssetsConfigured(configured);
-      } catch (requestError) {
-        if (active) {
-          setError(requestError.response?.data?.message || 'Foto tanda tangan gagal dimuat.');
-        }
-      } finally {
-        if (active) setIsLoadingAssets(false);
-      }
-    };
-
-    void loadAssets();
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -151,12 +114,8 @@ export default function FinalisasiLaporanModal({
       setError('PDF laporan sumber belum siap.');
       return null;
     }
-    if (isLoadingAssets) {
-      setError('Pengaturan foto tanda tangan masih dimuat.');
-      return null;
-    }
     if (!signature) {
-      setError('Unggah foto tanda tangan yang sudah berada di atas stempel untuk mengaktifkan penggunaan otomatis.');
+      setError('Unggah foto tanda tangan yang sudah berada di atas stempel terlebih dahulu.');
       return null;
     }
 
@@ -226,28 +185,6 @@ export default function FinalisasiLaporanModal({
     setError('');
     setIsGenerating(true);
     try {
-      if (!assetsConfigured) {
-        if (!signature) {
-          setError('Unggah foto tanda tangan yang sudah berada di atas stempel untuk mengaktifkan penggunaan otomatis.');
-          return;
-        }
-
-        const formData = new FormData();
-        formData.append('signature', signature);
-        try {
-          await api.post(`${endpoint}/pdf-assets`, formData, {
-            headers: { 'Content-Type': 'multipart/form-data' },
-          });
-          setAssetsConfigured(true);
-        } catch (requestError) {
-          const validationErrors = requestError.response?.data?.errors;
-          setError(validationErrors
-            ? Object.values(validationErrors).flat().join(' ')
-            : requestError.response?.data?.message || 'Foto tanda tangan gagal disimpan.');
-          return;
-        }
-      }
-
       const file = generatedFile || await generateFinalPdf();
       if (!file) return;
 
@@ -266,8 +203,8 @@ export default function FinalisasiLaporanModal({
   };
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-content" style={{ maxWidth: '900px', maxHeight: '90vh', overflowY: 'auto' }}>
+    <div className="modal-overlay" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: '2rem' }}>
+      <div className="modal-content" style={{ maxWidth: '95%', maxHeight: '95vh', overflowY: 'auto' }}>
         <div className="modal-header">
           <h3 className="modal-title">Tanda Tangan & PDF Final</h3>
           <button className="modal-close-btn" onClick={onClose} disabled={isSaving}>&times;</button>
@@ -296,42 +233,21 @@ export default function FinalisasiLaporanModal({
             </button>
           )}
 
-          {isLoadingAssets ? (
-            <p style={{ color: '#475569' }}>Memuat pengaturan foto tanda tangan...</p>
-          ) : assetsConfigured ? (
-            <p style={{ color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '8px', padding: '0.75rem' }}>
-              Foto tanda tangan di atas stempel sudah tersimpan dan akan digunakan otomatis pada halaman terakhir
-              {pageCount ? ` (halaman ${pageCount})` : ''}.
-            </p>
-          ) : (
-            <>
-              <p style={{ color: '#475569' }}>
-                Unggah foto gabungan satu kali. Foto tersebut akan digunakan otomatis untuk laporan berikutnya.
-              </p>
-              <div className="form-group">
-                <label className="form-label" htmlFor="signature-image">Foto tanda tangan di atas stempel (PNG/JPG)</label>
-                <input
-                  id="signature-image"
-                  className="form-control"
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  onChange={(event) => {
-                    setSignature(event.target.files?.[0] || null);
-                    clearPreview();
-                  }}
-                />
-              </div>
-            </>
-          )}
+          <div className="form-group">
+            <label className="form-label" htmlFor="signature-image">Foto tanda tangan di atas stempel (PNG/JPG)</label>
+            <input
+              id="signature-image"
+              className="form-control"
+              type="file"
+              accept="image/png,image/jpeg"
+              onChange={(event) => {
+                setSignature(event.target.files?.[0] || null);
+                clearPreview();
+              }}
+            />
+          </div>
 
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={handlePreview}
-            disabled={isLoadingSource || isLoadingAssets || !sourcePdf || isSaving || isGenerating}
-          >
-            {isLoadingSource ? 'Memuat PDF sumber...' : isGenerating ? 'Membuat PDF...' : 'Buat / Perbarui Pratinjau'}
-          </button>
+
           {generatedFile && (
             <button
               type="button"
@@ -345,11 +261,51 @@ export default function FinalisasiLaporanModal({
 
           {previewUrl && (
             <div style={{ marginTop: '1rem' }}>
-              <h4 style={{ marginBottom: '0.5rem' }}>Pratinjau PDF final</h4>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+                <h4 style={{ margin: 0 }}>Pratinjau PDF final</h4>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setShowFullScreen(true)}
+                >
+                  Buka Layar Penuh
+                </button>
+              </div>
               <iframe
                 title="Pratinjau PDF final"
                 src={previewUrl}
-                style={{ width: '100%', height: '480px', border: '1px solid #cbd5e1', borderRadius: '8px' }}
+                style={{ width: '100%', height: '90vh', maxHeight: '90vh', border: '1px solid #cbd5e1', borderRadius: '8px' }}
+              />
+            </div>
+          )}
+          {showFullScreen && previewUrl && (
+            <div
+              style={{
+                position: 'fixed',
+                top: 0,
+                left: 0,
+                width: '100vw',
+                height: '100vh',
+                backgroundColor: 'rgba(0, 0, 0, 0.85)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                zIndex: 10000,
+              }}
+            >
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ position: 'absolute', top: '1rem', right: '1rem', fontSize: '1.25rem', zIndex: 10001 }}
+                onClick={() => setShowFullScreen(false)}
+                title="Tutup Layar Penuh"
+              >
+                ✕
+              </button>
+              <iframe
+                title="Pratinjau PDF Layar Penuh"
+                src={previewUrl}
+                style={{ width: '95%', height: '95%', border: 'none', borderRadius: '8px', backgroundColor: '#ffffff' }}
               />
             </div>
           )}
@@ -357,7 +313,7 @@ export default function FinalisasiLaporanModal({
 
         <div className="modal-footer">
           <button type="button" className="btn-secondary" onClick={onClose} disabled={isSaving}>Batal</button>
-          <button type="button" className="btn-primary" onClick={handleSave} disabled={isLoadingSource || isLoadingAssets || !sourcePdf || isSaving || isGenerating}>
+          <button type="button" className="btn-primary" onClick={handleSave} disabled={isLoadingSource || !sourcePdf || isSaving || isGenerating}>
             {isSaving ? 'Menyimpan...' : isGenerating ? 'Membuat PDF...' : 'Simpan PDF Final'}
           </button>
         </div>

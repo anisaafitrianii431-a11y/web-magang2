@@ -454,18 +454,16 @@ export default function LaporanMagangPage({
                               className="action-btn"
                               onClick={() => onOpenFinalize(item)}
                               disabled={!isFinalPdfStatusEnabled}
-                              title={item.status_laporan === 'Disetujui'
-                                ? 'Buat atau perbarui PDF final sebelum laporan mendapat penilaian akhir.'
-                                : item.status_laporan === 'Selesai'
+                              title={isFinalPdfStatusEnabled
+                                ? item.file_pdf_final
                                   ? 'Perbarui PDF final laporan.'
-                                  : 'PDF final tersedia setelah laporan disetujui.'}
+                                  : 'Tambahkan tanda tangan & stempel pada PDF final.'
+                                : 'PDF final tersedia setelah laporan disetujui.'}
                               style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#ecfdf5', color: '#047857', borderColor: '#a7f3d0' }}
                             >
                               <FileCheck size={13} />
-                              <span>{item.status_laporan !== 'Selesai'
-                                ? item.status_laporan === 'Disetujui'
-                                  ? 'PDF Final (nilai dulu)'
-                                  : 'PDF Final (setelah Selesai)'
+                              <span>{!isFinalPdfStatusEnabled
+                                ? 'PDF Final (setelah disetujui)'
                                 : item.file_pdf_final
                                   ? 'Perbarui PDF Final'
                                   : 'Tanda Tangan & Stempel'}</span>

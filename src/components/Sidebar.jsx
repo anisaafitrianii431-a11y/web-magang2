@@ -151,7 +151,7 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
     const userName = currentUser?.name || currentUser?.nama || roleLabel;
 
     return (
-        <aside className={`sidebar sidebar-container ${isParticipant ? "participant-sidebar" : ""}`}>
+        <aside className="sidebar sidebar-container">
             {/* 1. BRAND LOGO & TITLE */}
             <Link
                 to={isAdmin ? "/riwayat" : isPembimbing ? "/pembimbing" : "/dashboard"}

@@ -193,15 +193,10 @@
 }
 
 .pd-hero-sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.pd-hero-sidebar-row {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  width: min(100%, 360px);
 }
 
 .pd-landing-btn {
@@ -228,12 +223,35 @@
 }
 
 .pd-info-box {
+  min-width: 0;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 14px;
   padding: 12px 18px;
-  min-width: 170px;
-  flex: 1;
+}
+
+.pd-home-link {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: linear-gradient(120deg, rgba(79, 70, 229, 0.35), rgba(3, 105, 161, 0.38));
+  text-decoration: none;
+}
+
+.pd-home-link:hover {
+  border-color: rgba(129, 140, 248, 0.65);
+  background: linear-gradient(120deg, rgba(79, 70, 229, 0.48), rgba(3, 105, 161, 0.5));
+}
+
+.pd-home-link > span {
+  min-width: 0;
+}
+
+.pd-home-link > svg {
+  flex: 0 0 auto;
+  color: #94a3b8;
 }
 
 .pd-info-label {
@@ -428,20 +446,9 @@
   flex-shrink: 0;
 }
 
-.pd-stat-icon-wrap.blue {
-  background: #eff6ff;
-  color: #2563eb;
-}
-
-.pd-stat-icon-wrap.amber {
-  background: #fef3c7;
-  color: #d97706;
-}
-
-.pd-stat-icon-wrap.purple {
-  background: #f3e8ff;
-  color: #7c3aed;
-}
+.pd-stat-icon-wrap.blue   { background: #eff6ff; color: #2563eb; }
+.pd-stat-icon-wrap.amber  { background: #fef3c7; color: #d97706; }
+.pd-stat-icon-wrap.purple { background: #f3e8ff; color: #7c3aed; }
 
 .pd-stat-main-num {
   font-size: 30px;
@@ -473,17 +480,9 @@
   transition: width 0.5s ease;
 }
 
-.pd-stat-progress-fill.blue {
-  background: linear-gradient(90deg, #3b82f6, #60a5fa);
-}
-
-.pd-stat-progress-fill.amber {
-  background: linear-gradient(90deg, #f59e0b, #fbbf24);
-}
-
-.pd-stat-progress-fill.purple {
-  background: linear-gradient(90deg, #8b5cf6, #a78bfa);
-}
+.pd-stat-progress-fill.blue   { background: linear-gradient(90deg, #3b82f6, #60a5fa); }
+.pd-stat-progress-fill.amber  { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+.pd-stat-progress-fill.purple { background: linear-gradient(90deg, #8b5cf6, #a78bfa); }
 
 .pd-stat-footer {
   display: flex;
@@ -504,20 +503,9 @@
   font-weight: 700;
 }
 
-.pd-stat-badge.green {
-  background: #dcfce7;
-  color: #15803d;
-}
-
-.pd-stat-badge.amber {
-  background: #fef3c7;
-  color: #b45309;
-}
-
-.pd-stat-badge.gray {
-  background: #f1f5f9;
-  color: #64748b;
-}
+.pd-stat-badge.green { background: #dcfce7; color: #15803d; }
+.pd-stat-badge.amber { background: #fef3c7; color: #b45309; }
+.pd-stat-badge.gray  { background: #f1f5f9; color: #64748b; }
 
 /* ── 3. Surat Balasan Banner ──────────────────────────────────── */
 .pd-letter-banner {
@@ -1122,32 +1110,16 @@
   flex-shrink: 0;
 }
 
-.pd-shortcut-icon.blue {
-  background: #eff6ff;
-  color: #2563eb;
-}
-
-.pd-shortcut-icon.amber {
-  background: #fef3c7;
-  color: #d97706;
-}
-
-.pd-shortcut-icon.purple {
-  background: #f3e8ff;
-  color: #7c3aed;
-}
-
-.pd-shortcut-icon.green {
-  background: #dcfce7;
-  color: #15803d;
-}
+.pd-shortcut-icon.blue   { background: #eff6ff; color: #2563eb; }
+.pd-shortcut-icon.amber  { background: #fef3c7; color: #d97706; }
+.pd-shortcut-icon.purple { background: #f3e8ff; color: #7c3aed; }
+.pd-shortcut-icon.green  { background: #dcfce7; color: #15803d; }
 
 /* ── Responsive ──────────────────────────────────────────────── */
 @media (max-width: 960px) {
   .pd-stats-grid {
     grid-template-columns: 1fr;
   }
-
   .pd-split-layout {
     grid-template-columns: 1fr;
   }
@@ -1157,13 +1129,11 @@
   .pd-hero-card {
     padding: 22px 20px;
   }
-
   .pd-hero-main {
     flex-direction: column;
     align-items: flex-start;
     gap: 14px;
   }
-
   .pd-hero-sidebar {
     width: 100%;
     flex-direction: column;
@@ -1176,27 +1146,21 @@
   .pd-landing-btn {
     width: 100%;
   }
-
-  .pd-hero-sidebar-row {
-    width: 100%;
-    flex-direction: column;
-    gap: 10px;
-  }
-
   .pd-info-box {
     width: 100%;
+    box-sizing: border-box;
   }
-
+  .pd-home-link {
+    grid-column: auto;
+  }
   .pd-letter-banner {
     flex-direction: column;
     align-items: flex-start;
   }
-
   .pd-btn-download {
     width: 100%;
     justify-content: center;
   }
-
   .pd-shortcuts-grid {
     grid-template-columns: 1fr;
   }

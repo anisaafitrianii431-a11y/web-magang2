@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, ExternalLink, Download, FileText, CheckCircle2, AlertCircle, Clock, Calendar, User } from 'lucide-react';
 import api from '../services/api';
 import StatusBadge from './StatusBadge';
@@ -7,11 +7,18 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
   const [isDownloading, setIsDownloading] = useState(false);
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
+  const previewRef = useRef(null);
+  const modalContentRef = useRef(null);
   const [downloadError, setDownloadError] = useState('');
   const [selectedStatus, setSelectedStatus] = useState(laporan?.status_laporan || 'Menunggu Review');
 
-  useEffect(() => () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
+  useEffect(() => {
+    if (previewUrl && previewRef.current) {
+      previewRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
   }, [previewUrl]);
 
   if (!isOpen || !laporan) return null;
@@ -41,7 +48,18 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
     }
   };
 
+  const scrollToTop = () => {
+    modalContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handlePreviewFinal = async () => {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      setPreviewUrl('');
+      scrollToTop();
+      return;
+    }
+
     setIsPreviewing(true);
     setDownloadError('');
 
@@ -88,9 +106,11 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
           background: '#ffffff',
           borderRadius: '20px',
           width: '100%',
-          maxWidth: '640px',
+          maxWidth: previewUrl ? '820px' : '640px',
           maxHeight: '90vh',
-          overflowY: 'auto',
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
           boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.25)',
           border: '1px solid #e2e8f0',
           animation: 'fadeInModal 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
@@ -104,7 +124,8 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: '#ffffff'
+            background: '#ffffff',
+            flexShrink: 0
           }}
         >
           <h3 style={{ margin: 0, fontSize: '16.5px', fontWeight: 800, color: '#0f172a' }}>
@@ -121,7 +142,11 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
         </div>
 
         {/* Modal Body */}
-        <div style={{ padding: '24px' }}>
+        <div
+          ref={modalContentRef}
+          className="detail-modal-scroll"
+          style={{ padding: '24px', flex: 1, minHeight: 0, overflowY: 'scroll' }}
+        >
           {/* Header Info */}
           <div style={{ marginBottom: '18px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
@@ -148,66 +173,84 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
               DOKUMEN & TAUTAN LAPORAN:
             </span>
 
-            {laporan.link_google_doc ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <a
-                  href={laporan.link_google_doc}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '12px 16px',
-                    backgroundColor: '#eff6ff',
-                    borderRadius: '10px',
-                    border: '1.5px solid #bfdbfe',
-                    color: '#1d4ed8',
-                    textDecoration: 'none',
-                    fontWeight: 650,
-                    fontSize: '13px',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    <FileText size={16} color="#2563eb" />
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Buka Dokumen di Google Docs</span>
-                  </div>
-                  <ExternalLink size={15} style={{ flexShrink: 0 }} />
-                </a>
-                <span style={{ fontSize: '11.5px', color: '#64748b' }}>
-                  Tautan berkas Google Docs yang terhubung untuk proses telaah dan catatan review dari pembimbing.
-                </span>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', backgroundColor: '#eff6ff', borderRadius: '10px', border: '1.5px solid #bfdbfe' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <FileText size={16} color="#2563eb" />
-                  <span style={{ fontSize: '13px', fontWeight: 650, color: '#1e40af' }}>{laporan.file_laporan_pdf || 'Dokumen Laporan'}</span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {laporan.link_google_doc && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <a
+                    href={laporan.link_google_doc}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '12px 16px',
+                      backgroundColor: '#eff6ff',
+                      borderRadius: '10px',
+                      border: '1.5px solid #bfdbfe',
+                      color: '#1d4ed8',
+                      textDecoration: 'none',
+                      fontWeight: 650,
+                      fontSize: '13px',
+                      transition: 'all 0.15s ease'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <FileText size={16} color="#2563eb" />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Buka Dokumen di Google Docs</span>
+                    </div>
+                    <ExternalLink size={15} style={{ flexShrink: 0 }} />
+                  </a>
+                  <span style={{ fontSize: '11.5px', color: '#64748b' }}>
+                    Tautan Google Docs/Drive untuk telaah pembimbing. Jika muncul &quot;Akses Ditolak&quot;, minta peserta mengubah setelan Bagikan menjadi &quot;Siapa saja yang memiliki link&quot;.
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleDownload}
-                  disabled={isDownloading}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    backgroundColor: '#2563eb',
-                    color: '#ffffff',
-                    border: 'none',
-                    padding: '6px 12px',
-                    borderRadius: '8px',
-                    fontWeight: 700,
-                    fontSize: '12px',
-                    cursor: 'pointer'
-                  }}
-                >
-                  <Download size={13} />
-                  <span>{isDownloading ? 'Mengunduh...' : 'Unduh'}</span>
-                </button>
-              </div>
-            )}
+              )}
+
+              {(laporan.file_laporan_pdf || !laporan.link_google_doc) && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 16px', backgroundColor: '#eff6ff', borderRadius: '10px', border: '1.5px solid #bfdbfe' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                    <FileText size={16} color="#2563eb" style={{ flexShrink: 0 }} />
+                    <span
+                      title={laporan.file_laporan_pdf || 'Dokumen Laporan'}
+                      style={{
+                        fontSize: '13px',
+                        fontWeight: 650,
+                        color: '#1e40af',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {laporan.file_laporan_pdf ? laporan.file_laporan_pdf.split('/').pop() : 'Dokumen Laporan'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    disabled={isDownloading}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      flexShrink: 0,
+                      whiteSpace: 'nowrap',
+                      backgroundColor: '#2563eb',
+                      color: '#ffffff',
+                      border: 'none',
+                      padding: '6px 12px',
+                      borderRadius: '8px',
+                      fontWeight: 700,
+                      fontSize: '12px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Download size={13} />
+                    <span>{isDownloading ? 'Mengunduh...' : 'Unduh'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* PDF Final jika ada */}
@@ -223,7 +266,7 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                   disabled={isPreviewing}
                   style={{ padding: '7px 14px', borderRadius: '8px', background: '#ffffff', border: '1.5px solid #86efac', color: '#15803d', fontSize: '12px', fontWeight: 650, cursor: 'pointer' }}
                 >
-                  {isPreviewing ? 'Memuat...' : 'Pratinjau PDF'}
+                  {isPreviewing ? 'Memuat...' : previewUrl ? 'Tutup Pratinjau' : 'Pratinjau PDF'}
                 </button>
                 <button
                   type="button"
@@ -236,11 +279,39 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                 </button>
               </div>
               {previewUrl && (
-                <iframe
-                  title="Pratinjau PDF final laporan"
-                  src={previewUrl}
-                  style={{ width: '100%', height: '360px', border: '1px solid #cbd5e1', borderRadius: '10px', marginTop: '12px' }}
-                />
+                <>
+                  <iframe
+                    ref={previewRef}
+                    title="Pratinjau PDF final laporan"
+                    src={`${previewUrl}#view=FitH`}
+                    style={{
+                      width: '100%',
+                      height: 'clamp(360px, 55vh, 520px)',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '10px',
+                      marginTop: '12px',
+                      display: 'block',
+                    }}
+                  />
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
+                    <button
+                      type="button"
+                      onClick={handlePreviewFinal}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        background: '#ffffff',
+                        border: '1.5px solid #86efac',
+                        color: '#15803d',
+                        fontSize: '12px',
+                        fontWeight: 650,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Tutup Pratinjau
+                    </button>
+                  </div>
+                </>
               )}
               {downloadError && <p role="alert" style={{ color: '#b91c1c', fontSize: '12px', marginTop: '6px' }}>{downloadError}</p>}
             </div>
@@ -335,7 +406,8 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
             background: '#f8fafc',
             display: 'flex',
             justifyContent: 'flex-end',
-            gap: '10px'
+            gap: '10px',
+            flexShrink: 0
           }}
         >
           <button

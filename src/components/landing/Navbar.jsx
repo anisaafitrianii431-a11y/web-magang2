@@ -1,4 +1,4 @@
-import { GraduationCap, LogIn, UserCheck, LogOut, Home, Building2, Users, Activity, MessageSquare } from 'lucide-react';
+import { GraduationCap, LogIn, UserCheck, LogOut, Home, Building2, Users, Activity } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
 
 function Navbar({ activeSection, setActiveSection, user, token, onOpenAuth, onLogout, onGoToDashboard }) {
@@ -10,8 +10,7 @@ function Navbar({ activeSection, setActiveSection, user, token, onOpenAuth, onLo
       beranda: 'hero-section',
       profil: 'profil-kantor',
       alumni: 'alumni-magang',
-      aktivitas: 'aktivitas-magang',
-      komentar: 'komentar-aplikasi'
+      aktivitas: 'aktivitas-magang'
     };
 
     const targetId = idMap[sectionId] || sectionId;
@@ -66,14 +65,6 @@ function Navbar({ activeSection, setActiveSection, user, token, onOpenAuth, onLo
           >
             <Activity size={16} />
             <span>Aktivitas</span>
-          </button>
-          <button
-            type="button"
-            className={`nav-item ${activeSection === 'komentar' ? 'active' : ''}`}
-            onClick={() => scrollToSection('komentar')}
-          >
-            <MessageSquare size={16} />
-            <span>Ulasan</span>
           </button>
         </div>
 

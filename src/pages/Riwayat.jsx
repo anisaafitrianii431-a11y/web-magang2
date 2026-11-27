@@ -5,7 +5,6 @@ import {
     Calendar,
     Clock,
     User,
-    Users,
     Building,
     CheckCircle2,
     AlertCircle,
@@ -28,6 +27,7 @@ import Navbar from "../components/Navbar";
 import api from "../services/api";
 import { API_BASE_URL } from "../config/api";
 import { applyKopToPdfPage, KOP_BOTTOM_SAFE_MARGIN, KOP_TOP_SAFE_Y, loadKopDataUrl } from "../utils/kopSurat";
+import { getNationalHoliday } from "../utils/holidays";
 
 function getPhotoUrl(photo) {
     if (!photo) return null;
@@ -50,15 +50,32 @@ const formatDate = (dateStr) => {
     }
 };
 
+function downloadGeneratedPdf(doc, filename) {
+    const blob = doc.output("blob");
+    if (!blob || blob.size === 0) {
+        throw new Error("File PDF yang dihasilkan kosong.");
+    }
+
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
+}
+
 function Riwayat() {
     const currentMonthStr = useMemo(() => new Date().toISOString().slice(0, 7), []);
     const [data, setData] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [pdfExportError, setPdfExportError] = useState("");
     const [reviewMessage, setReviewMessage] = useState("");
     const [reviewingId, setReviewingId] = useState(null);
     const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
-    const [dayFilter, setDayFilter] = useState("");
     const [selectedParticipant, setSelectedParticipant] = useState("all");
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("");
@@ -294,9 +311,6 @@ function Riwayat() {
         if (activeMonth) {
             scopedData = scopedData.filter((item) => String(item.tanggal || "").slice(0, 7) === activeMonth);
         }
-        if (dayFilter) {
-            scopedData = scopedData.filter((item) => formatDate(item.tanggal).day.toLowerCase() === dayFilter.toLowerCase());
-        }
         if ((role === "pembimbing" || role === "admin") && selectedParticipant !== "all") {
             const selectedObj = participantsList.find((p) => p.code === selectedParticipant);
             scopedData = scopedData.filter((item) => {
@@ -349,15 +363,12 @@ function Riwayat() {
             pending,
             percentage,
         };
-    }, [data, dayFilter, activeMonth, selectedParticipant, participantsList, role]);
+    }, [data, activeMonth, selectedParticipant, participantsList, role]);
 
     const filteredData = useMemo(() => {
         let result = data;
         if (activeMonth) {
             result = result.filter((item) => String(item.tanggal || "").slice(0, 7) === activeMonth);
-        }
-        if (dayFilter) {
-            result = result.filter((item) => formatDate(item.tanggal).day.toLowerCase() === dayFilter.toLowerCase());
         }
         if ((role === "pembimbing" || role === "admin") && selectedParticipant !== "all") {
             const selectedObj = participantsList.find((p) => p.code === selectedParticipant);
@@ -406,11 +417,11 @@ function Riwayat() {
             });
         }
         return result;
-    }, [data, dayFilter, activeMonth, selectedParticipant, participantsList, role, searchQuery, statusFilter]);
+    }, [data, activeMonth, selectedParticipant, participantsList, role, searchQuery, statusFilter]);
 
     const displayedData = filteredData;
 
-    const exportMonthlyPdf = async () => {
+    const generateMonthlyPdf = async () => {
         const kopDataUrl = await loadKopDataUrl();
         const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
         doc.setLineHeightFactor(1.5);
@@ -424,7 +435,8 @@ function Riwayat() {
         for (let d = 1; d <= daysInMonth; d++) {
             const dateObj = new Date(year, monthIndex, d);
             const dayOfWeek = dateObj.getDay();
-            if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+            const dateKey = `${yearStr}-${monthStr}-${String(d).padStart(2, "0")}`;
+            if (dayOfWeek !== 0 && dayOfWeek !== 6 && !getNationalHoliday(dateKey)) {
                 hariKerjaCount++;
             }
         }
@@ -571,9 +583,12 @@ function Riwayat() {
                     const dateKey = `${yearStr}-${monthStr}-${String(day).padStart(2, "0")}`;
                     const record = recordsByDate.get(dateKey);
                     const weekend = date.getDay() === 0 || date.getDay() === 6;
+                    const holidayName = getNationalHoliday(dateKey);
                     const rawStatus = String(record?.status || "").trim().toLowerCase();
                     let status = "-";
-                    let notes = weekend ? "Libur Akhir Pekan" : "-";
+                    let notes = holidayName
+                        ? `Libur Nasional: ${holidayName}`
+                        : weekend ? "Libur Akhir Pekan" : "-";
 
                     if (record) {
                         if (record.approval_status === "rejected" || rawStatus === "alpa" || rawStatus === "tidak hadir") {
@@ -593,7 +608,10 @@ function Riwayat() {
                             record.jam_masuk ? `Masuk: ${record.jam_masuk}` : "",
                             record.jam_pulang ? `Pulang: ${record.jam_pulang}` : "",
                         ].filter(Boolean);
-                        notes = details.length ? details.join(" | ") : "-";
+                        notes = [
+                            holidayName ? `Libur Nasional: ${holidayName}` : "",
+                            details.join(" | "),
+                        ].filter(Boolean).join(" | ") || "-";
                     }
 
                     return {
@@ -602,6 +620,7 @@ function Riwayat() {
                         dateLabel: `${String(day).padStart(2, "0")}/${monthStr}/${year}`,
                         status,
                         notes,
+                        isNationalHoliday: Boolean(holidayName),
                     };
                 });
 
@@ -649,8 +668,8 @@ function Riwayat() {
                     doc.setFontSize(valueFontSize);
                     doc.text(valueText, x + valueOffset, y);
                 };
-                drawMeta("Kampus", reportInstitutionName, left + 3, metaY + 5.5, width / 2 - 3, 25);
-                drawMeta("Bulan / Tahun", monthYearLabel, left + width / 2 + 3, metaY + 5.5, width / 2 - 3, 31);
+                drawMeta("Kampus", reportInstitutionName, left + 3, metaY + 5.5, width / 2 - 3, 40);
+                drawMeta("Bulan / Tahun", monthYearLabel, left + width / 2 + 3, metaY + 5.5, width / 2 - 3, 40);
                 drawMeta("Nama Peserta Magang", selectedPerson.name, left + 3, metaY + 13.5, width / 2 - 3, 40);
                 drawMeta("Pembimbing Lapangan", supervisorName, left + width / 2 + 3, metaY + 13.5, width / 2 - 3, 40);
 
@@ -732,7 +751,9 @@ function Riwayat() {
                         doc.rect(x, tableY, columnWidths[columnIndex], rowHeight, "FD");
                         doc.setFont("helvetica", "normal");
                         doc.setFontSize(columnIndex === 4 ? 6 : 6.2);
-                        doc.setTextColor(0);
+                        const emphasizeHoliday = row.isNationalHoliday
+                            && [1, 2, 4].includes(columnIndex);
+                        doc.setTextColor(...(emphasizeHoliday ? [220, 38, 38] : [0, 0, 0]));
                         doc.text(value, x + (columnIndex === 4 ? 2 : columnWidths[columnIndex] / 2), tableY + rowHeight / 2 + 1, {
                             align: columnIndex === 4 ? "left" : "center",
                             maxWidth: columnWidths[columnIndex] - 3,
@@ -744,7 +765,7 @@ function Riwayat() {
             });
 
             const filename = `rekap-absensi-${(targetList[0]?.name || targetList[0]?.code || "peserta").toLowerCase().replace(/\s+/g, "-")}-${activeMonth || "semua"}.pdf`;
-            doc.save(filename);
+            downloadGeneratedPdf(doc, filename);
             return;
         }
 
@@ -941,11 +962,381 @@ function Riwayat() {
         const filename = isIndividualExport
             ? `laporan-rekap-absensi-${(targetList[0]?.name || "peserta").toLowerCase().replace(/\s+/g, "-")}-${activeMonth || "semua"}.pdf`
             : `laporan-rekap-absensi-bulanan-${activeMonth || "semua"}.pdf`;
-        doc.save(filename);
+        downloadGeneratedPdf(doc, filename);
     };
 
+    const exportMonthlyPdf = async () => {
+        setPdfExportError("");
+        try {
+            await generateMonthlyPdf();
+        } catch (exportError) {
+            console.error("Gagal membuat atau mengunduh PDF rekap absensi.", exportError);
+            setPdfExportError("PDF rekap absensi gagal dibuat atau diunduh. Silakan coba kembali.");
+        }
+    };
+
+    if (role !== "admin") {
+        const isParticipant = role !== "pembimbing";
+
+        return (
+            <div className="layout" style={{ background: "#f8fafc", minHeight: "100vh" }}>
+                <Sidebar />
+                <div className="content">
+                    <Navbar />
+                    <main className="main participant-page-container">
+                        <div className="page-heading">
+                            <div>
+                                <div className="eyebrow">
+                                    <span style={{ display: "inline-block", width: "7px", height: "7px", borderRadius: "50%", background: "#6366f1", marginRight: "6px" }}></span>
+                                    {isParticipant ? "ARSIP KEHADIRAN" : "PORTAL PEMBIMBING"}
+                                </div>
+                                <h1>Absensi Magang</h1>
+                                <p className="subtitle">
+                                    {isParticipant
+                                        ? "Riwayat absensi ini hanya dapat dilihat oleh akun Anda."
+                                        : "Rekap kehadiran peserta magang (WFO & Daring Zoom)."}
+                                </p>
+                            </div>
+                            <div className="live-clock">
+                                <strong>{clock.toLocaleTimeString("id-ID")}</strong>
+                                <span>{dateLabel}</span>
+                            </div>
+                        </div>
+
+                        {!isParticipant && (
+                            <nav className="management-links attendance-management-links" aria-label="Menu pembimbing">
+                                <Link to="/pembimbing/jadwal-absensi" className="management-link">
+                                    <span className="management-icon">🕒</span>
+                                    <span>
+                                        <strong>Jadwal Absensi</strong>
+                                        <small>Atur jam pulang peserta bimbingan.</small>
+                                    </span>
+                                    <span className="management-arrow">→</span>
+                                </Link>
+                                <Link to="/periode" className="management-link">
+                                    <span className="management-icon">🗓️</span>
+                                    <span>
+                                        <strong>Tahun Periode</strong>
+                                        <small>Lihat dan kelola tahun periode magang.</small>
+                                    </span>
+                                    <span className="management-arrow">→</span>
+                                </Link>
+                            </nav>
+                        )}
+
+                        {isParticipant && (
+                            <div className="attendance-top-summary">
+                                <div className="attendance-user-strip">
+                                    <div className="attendance-avatar-circle" style={{ background: "linear-gradient(135deg, #10b981 0%, #059669 100%)" }}>
+                                        ✓
+                                    </div>
+                                    <div>
+                                        <span className="attendance-meta-label">RINGKASAN KEHADIRAN ANDA</span>
+                                        <h3 className="attendance-user-name">
+                                            Total Masuk: {data.filter((item) => item.jam_masuk).length} Hari
+                                        </h3>
+                                        <span className="attendance-meta-npm">Presensi aktif tercatat pada sistem</span>
+                                    </div>
+                                </div>
+                                <div className="attendance-status-pill-box">
+                                    <span className="attendance-badge-lg badge-success">
+                                        <span style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", background: "#22c55e" }}></span>
+                                        Presensi Aktif
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+
+                        {reviewMessage && (
+                            <div className="message" role="status" style={{ marginBottom: "16px" }}>
+                                {reviewMessage}
+                            </div>
+                        )}
+                        {pdfExportError && (
+                            <div className="message error" role="alert" style={{ marginBottom: "16px" }}>
+                                {pdfExportError}
+                            </div>
+                        )}
+                        {error && (
+                            <div className="message error" role="alert" style={{ marginBottom: "16px" }}>
+                                {error}
+                                {isParticipant && error.toLowerCase().includes("surat balasan") ? (
+                                    <button
+                                        type="button"
+                                        onClick={handleDownloadReplyLetter}
+                                        disabled={downloadingLetter}
+                                        style={{ marginLeft: "12px" }}
+                                    >
+                                        {downloadingLetter ? "Mengunduh..." : "Unduh Surat Balasan"}
+                                    </button>
+                                ) : (
+                                    <button type="button" onClick={loadData} style={{ marginLeft: "12px" }}>
+                                        Muat ulang
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        {isParticipant && (
+                            <div className="attendance-card" style={{ width: "fit-content", maxWidth: "100%", marginBottom: "12px", padding: "8px 12px" }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                                    <label htmlFor="personal-absensi-month" style={{ fontSize: "12px", fontWeight: 600, color: "#334155" }}>
+                                        Bulan laporan
+                                    </label>
+                                    <input
+                                        id="personal-absensi-month"
+                                        type="month"
+                                        value={activeMonth}
+                                        onChange={(event) => setSelectedMonth(event.target.value)}
+                                        style={{ width: "180px", maxWidth: "100%", padding: "5px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "12px", background: "#fff", height: "30px", boxSizing: "border-box" }}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={exportMonthlyPdf}
+                                        disabled={loading}
+                                        title="Unduh laporan absensi pribadi dalam PDF"
+                                        style={{
+                                            background: "#2563eb",
+                                            color: "#fff",
+                                            border: "none",
+                                            borderRadius: "6px",
+                                            padding: "5px 10px",
+                                            fontSize: "11px",
+                                            fontWeight: 600,
+                                            cursor: loading ? "wait" : "pointer",
+                                            opacity: loading ? 0.5 : 1,
+                                            height: "30px",
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: "5px",
+                                            whiteSpace: "nowrap",
+                                            boxSizing: "border-box",
+                                        }}
+                                    >
+                                        <span>📄</span>
+                                        <span>Unduh PDF Absensi Saya</span>
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {!isParticipant && (
+                            <div className="attendance-card" style={{ marginBottom: "18px", padding: "12px 16px" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                    <label htmlFor="absensi-month" style={{ fontSize: "13px", fontWeight: 600, color: "#334155" }}>
+                                        Bulan
+                                    </label>
+                                    <input
+                                        id="absensi-month"
+                                        type="month"
+                                        value={activeMonth}
+                                        onChange={(event) => setSelectedMonth(event.target.value)}
+                                        style={{ padding: "6px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px", background: "#fff", height: "34px", boxSizing: "border-box" }}
+                                    />
+                                </div>
+                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                    <label htmlFor="absensi-peserta" style={{ fontSize: "13px", fontWeight: 600, color: "#334155" }}>
+                                        Peserta
+                                    </label>
+                                    <select
+                                        id="absensi-peserta"
+                                        value={selectedParticipant}
+                                        onChange={(event) => setSelectedParticipant(event.target.value)}
+                                        style={{ padding: "6px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "13px", background: "#fff", color: "#1e293b", fontWeight: 500, height: "34px", boxSizing: "border-box" }}
+                                    >
+                                        <option value="all">Semua Peserta</option>
+                                        {participantsList.map((participantOption) => (
+                                            <option key={participantOption.code} value={participantOption.code}>
+                                                {participantOption.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={exportMonthlyPdf}
+                                    disabled={loading || !filteredData.length}
+                                    title="Unduh rekap absensi bulanan dalam PDF"
+                                    style={{
+                                        background: "#2563eb",
+                                        color: "#fff",
+                                        border: "none",
+                                        borderRadius: "6px",
+                                        padding: "6px 12px",
+                                        fontSize: "12px",
+                                        fontWeight: 600,
+                                        cursor: loading || !filteredData.length ? "not-allowed" : "pointer",
+                                        opacity: loading || !filteredData.length ? 0.5 : 1,
+                                        height: "34px",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: "5px",
+                                        whiteSpace: "nowrap",
+                                        boxSizing: "border-box",
+                                    }}
+                                >
+                                    <span>📄</span>
+                                    <span>Export PDF</span>
+                                </button>
+                            </div>
+                            </div>
+                        )}
+
+                        <div className="table-card">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>No</th>
+                                        <th>Tanggal</th>
+                                        <th>Nama</th>
+                                        <th>Masuk</th>
+                                        <th>Pulang</th>
+                                        <th>Status Kehadiran</th>
+                                        <th>Keterangan & Bukti</th>
+                                        {!isParticipant && <th>Aksi</th>}
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {loading ? (
+                                        <tr>
+                                            <td colSpan={isParticipant ? 7 : 8} className="empty">Memuat data absensi...</td>
+                                        </tr>
+                                    ) : displayedData.length ? (
+                                        displayedData.map((item, index) => {
+                                            const isPendingLeave = item.approval_status === "pending";
+                                            const isZoom = String(item.keterangan || "").includes("[ZOOM");
+                                            const cleanKeterangan = String(item.keterangan || "")
+                                                .replace("[ZOOM / DARING]", "")
+                                                .replace("[ZOOM]", "")
+                                                .trim();
+                                            const dateInfo = formatDate(item.tanggal);
+
+                                            return (
+                                                <tr key={item.id || index}>
+                                                    <td>{index + 1}</td>
+                                                    <td>{dateInfo.fullDate}</td>
+                                                    <td>
+                                                        <strong style={{ color: "#0f172a", display: "block" }}>
+                                                            {item.participant_name || item.user?.name || "Peserta Magang"}
+                                                        </strong>
+                                                        {item.institution && (
+                                                            <small style={{ color: "#64748b" }}>{item.institution}</small>
+                                                        )}
+                                                    </td>
+                                                    <td>{item.jam_masuk || "-"}</td>
+                                                    <td>{item.jam_pulang || "-"}</td>
+                                                    <td>
+                                                        {isPendingLeave ? (
+                                                            <span className="badge badge-belum-hadir">Menunggu izin</span>
+                                                        ) : item.approval_status === "rejected" ? (
+                                                            <span className="badge badge-alpa">Alpa</span>
+                                                        ) : item.status === "Hadir" && isZoom ? (
+                                                            <span className="badge badge-hadir">Daring (Zoom)</span>
+                                                        ) : item.status === "Hadir" ? (
+                                                            <span className="badge badge-hadir">WFO (Kantor)</span>
+                                                        ) : (
+                                                            <span className={`badge badge-${String(item.status || "").toLowerCase().replace(" ", "-")}`}>
+                                                                {item.status || "-"}
+                                                            </span>
+                                                        )}
+                                                    </td>
+                                                    <td>
+                                                        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                                                            <small style={{ color: "#334155" }}>{cleanKeterangan || "-"}</small>
+                                                            {item.foto_url && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setPreviewImage({
+                                                                        url: item.foto_url,
+                                                                        name: item.participant_name,
+                                                                        tanggal: item.tanggal,
+                                                                        jam: item.jam_masuk,
+                                                                        isZoom,
+                                                                    })}
+                                                                    style={{ width: "fit-content", cursor: "pointer" }}
+                                                                >
+                                                                    {isZoom ? "Lihat Bukti Zoom" : "Lihat Foto Absen"}
+                                                                </button>
+                                                            )}
+                                                            {item.jarak_meter !== null && item.jarak_meter !== undefined && (
+                                                                <small style={{ color: "#64748b", fontSize: "10.5px" }}>
+                                                                    Jarak: ± {item.jarak_meter}m {isZoom ? "(Daring)" : ""}
+                                                                </small>
+                                                            )}
+                                                        </div>
+                                                    </td>
+                                                    {!isParticipant && (
+                                                        <td>
+                                                            {isPendingLeave ? (
+                                                                <div style={{ display: "flex", gap: "6px" }}>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleReviewLeave(item.id, "approved")}
+                                                                        disabled={reviewingId === item.id}
+                                                                    >
+                                                                        Setujui
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleReviewLeave(item.id, "rejected")}
+                                                                        disabled={reviewingId === item.id}
+                                                                    >
+                                                                        Tolak
+                                                                    </button>
+                                                                </div>
+                                                            ) : "-"}
+                                                        </td>
+                                                    )}
+                                                </tr>
+                                            );
+                                        })
+                                    ) : (
+                                        <tr>
+                                            <td colSpan={isParticipant ? 7 : 8} className="empty">Belum ada data absensi untuk bulan yang dipilih.</td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        {previewImage && (
+                            <div
+                                role="dialog"
+                                aria-modal="true"
+                                onClick={() => setPreviewImage(null)}
+                                style={{
+                                    position: "fixed",
+                                    inset: 0,
+                                    backgroundColor: "rgba(15, 23, 42, 0.75)",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    zIndex: 9999,
+                                    padding: "20px",
+                                }}
+                            >
+                                <div
+                                    onClick={(event) => event.stopPropagation()}
+                                    style={{ background: "#fff", borderRadius: "12px", maxWidth: "580px", width: "100%", overflow: "hidden", padding: "16px" }}
+                                >
+                                    <button type="button" onClick={() => setPreviewImage(null)} style={{ float: "right" }}>
+                                        Tutup
+                                    </button>
+                                    <h3>{previewImage.isZoom ? "Bukti Tangkapan Layar Zoom" : "Bukti Foto Kehadiran"}</h3>
+                                    <img src={previewImage.url} alt="Bukti kehadiran" style={{ width: "100%", maxHeight: "70vh", objectFit: "contain" }} />
+                                    <p>{previewImage.name} · {formatDate(previewImage.tanggal).fullDate} · {previewImage.jam || "-"}</p>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            </div>
+        );
+    }
+
     return (
-        <div className={`layout ${role !== "admin" && role !== "pembimbing" ? "participant-panel" : ""}`} style={{ background: "#f8fafc", minHeight: "100vh" }}>
+        <div className="layout" style={{ background: "#f8fafc", minHeight: "100vh" }}>
             <Sidebar />
             <div className="content">
                 <Navbar />
@@ -1270,25 +1661,7 @@ function Riwayat() {
                             )}
                         </div>
 
-                        {/* 3. Filter Hari (Senin - Minggu) */}
-                        <select
-                            className="filter-select"
-                            value={dayFilter}
-                            onChange={(e) => setDayFilter(e.target.value)}
-                            style={{ height: "42px", minWidth: "140px" }}
-                            title="Filter hari dalam seminggu"
-                        >
-                            <option value="">Semua Hari</option>
-                            <option value="Senin">📅 Hari Senin</option>
-                            <option value="Selasa">📅 Hari Selasa</option>
-                            <option value="Rabu">📅 Hari Rabu</option>
-                            <option value="Kamis">📅 Hari Kamis</option>
-                            <option value="Jumat">📅 Hari Jumat</option>
-                            <option value="Sabtu">📅 Hari Sabtu</option>
-                            <option value="Minggu">📅 Hari Minggu</option>
-                        </select>
-
-                        {/* 4. Status filter select */}
+                        {/* 3. Status filter select */}
                         <select
                             className="filter-select"
                             value={statusFilter}
@@ -1305,7 +1678,7 @@ function Riwayat() {
                             <option value="Pending">⏳ Menunggu Persetujuan</option>
                         </select>
 
-                        {/* 5. Participant select (for Pembimbing & Admin) */}
+                        {/* 4. Participant select (for Pembimbing & Admin) */}
                         {(role === "pembimbing" || role === "admin") && (
                             <select
                                 className="filter-select"
@@ -1320,14 +1693,13 @@ function Riwayat() {
                             </select>
                         )}
 
-                        {/* 6. Reset Filter Button */}
-                        {(searchQuery || statusFilter || dayFilter || selectedParticipant !== "all" || selectedMonth !== currentMonthStr) && (
+                        {/* 5. Reset Filter Button */}
+                        {(searchQuery || statusFilter || selectedParticipant !== "all" || selectedMonth !== currentMonthStr) && (
                             <button
                                 type="button"
                                 onClick={() => {
                                     setSearchQuery("");
                                     setStatusFilter("");
-                                    setDayFilter("");
                                     setSelectedParticipant("all");
                                     setSelectedMonth(currentMonthStr);
                                 }}
@@ -1371,10 +1743,9 @@ function Riwayat() {
                                             {displayedData.length} Catatan
                                         </span>
                                     </div>
-                                    {(searchQuery || statusFilter || dayFilter || selectedMonth || (selectedParticipant !== "all" && (role === "admin" || role === "pembimbing"))) && (
+                                    {(searchQuery || statusFilter || selectedMonth || (selectedParticipant !== "all" && (role === "admin" || role === "pembimbing"))) && (
                                         <span style={{ fontSize: "11.5px", color: "#64748b", marginTop: "2px", display: "block" }}>
                                             {selectedMonth && `Bulan: ${selectedMonth} `}
-                                            {dayFilter && `• Hari: ${dayFilter} `}
                                             {searchQuery && `• "${searchQuery}" `}
                                             {statusFilter && `• Status: ${statusFilter} `}
                                             {selectedParticipant !== "all" && `• Filter Peserta`}
@@ -1708,17 +2079,16 @@ function Riwayat() {
                                                     </div>
                                                     <h4>Belum Ada Catatan Absensi</h4>
                                                     <p style={{ maxWidth: "420px", margin: "0 auto 16px" }}>
-                                                        {searchQuery || statusFilter || dayFilter || selectedMonth
-                                                            ? `Tidak ada data absensi yang sesuai dengan kriteria filter ${selectedMonth ? `pada bulan ${selectedMonth}` : ""}${dayFilter ? ` hari ${dayFilter}` : ""}.`
+                                                        {searchQuery || statusFilter || selectedMonth
+                                                            ? `Tidak ada data absensi yang sesuai dengan kriteria filter ${selectedMonth ? `pada bulan ${selectedMonth}` : ""}.`
                                                             : "Data riwayat absensi akan tercatat secara otomatis setiap kali Anda melakukan presensi harian."}
                                                     </p>
-                                                    {(searchQuery || statusFilter || dayFilter || selectedMonth !== currentMonthStr || selectedParticipant !== "all") && (
+                                                    {(searchQuery || statusFilter || selectedMonth !== currentMonthStr || selectedParticipant !== "all") && (
                                                         <button
                                                             type="button"
                                                             onClick={() => {
                                                                 setSearchQuery("");
                                                                 setStatusFilter("");
-                                                                setDayFilter("");
                                                                 setSelectedParticipant("all");
                                                                 setSelectedMonth(currentMonthStr);
                                                             }}

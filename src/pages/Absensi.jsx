@@ -551,6 +551,7 @@ function Absensi() {
                     return;
                 }
 
+                setError("");
                 const attendanceResponse = await api.get("/absensi/hari-ini");
                 if (cancelled) return;
                 const scheduleResponse = await api.get("/absensi/jadwal");
@@ -892,6 +893,8 @@ function Absensi() {
 
     // Can check in?
     const isCheckInDisabled =
+        profileLoading ||
+        !participant ||
         loading ||
         !!data ||
         (isZoom && policy.require_zoom_proof && !zoomFile);
@@ -899,7 +902,7 @@ function Absensi() {
     const photoUrl = getPhotoUrl(currentUser?.foto || participant?.foto);
 
     return (
-        <div className="layout participant-panel" style={{ background: "#f8fafc", minHeight: "100vh" }}>
+        <div className="layout" style={{ background: "#f8fafc", minHeight: "100vh" }}>
             <Sidebar />
             <div className="content">
                 <Navbar />
@@ -1115,7 +1118,6 @@ function Absensi() {
                                             {policy.allow_zoom && <option value="Zoom">📹 Hadir Daring (Zoom / WFH)</option>}
                                             <option value="Izin">✉️ Izin (Perlu Persetujuan Pembimbing)</option>
                                             <option value="Sakit">🏥 Sakit</option>
-                                            <option value="Alpa">❌ Alpa</option>
                                         </select>
                                         {attendanceStatus === "Izin" && !data && (
                                             <p style={{ margin: "8px 0 0", fontSize: "12px", color: "#6366f1", lineHeight: "1.4" }}>
@@ -1211,10 +1213,23 @@ function Absensi() {
                                             ></textarea>
                                         </div>
                                     )}
+
+                                    {attendanceStatus === "Izin" && !data && (
+                                        <button
+                                            type="button"
+                                            onClick={() => submitAttendance("in")}
+                                            disabled={profileLoading || !participant || loading || !keterangan.trim()}
+                                            className="btn-checkin-action"
+                                            style={{ marginTop: "14px" }}
+                                        >
+                                            {loading ? "Mengirim permohonan..." : "Kirim Permohonan Izin"}
+                                        </button>
+                                    )}
                                 </div>
 
                                 {/* Kartu Jam Masuk & Jam Pulang */}
-                                <div className="time-cards-neat-grid">
+                                {attendanceStatus !== "Izin" && (
+                                    <div className="time-cards-neat-grid">
                                     {/* JAM MASUK */}
                                     <div className="time-card-box">
                                         <span className="time-card-label">JAM MASUK</span>
@@ -1240,7 +1255,7 @@ function Absensi() {
                                         <button
                                             type="button"
                                             onClick={() => submitAttendance("in")}
-                                            disabled={loading || !!data?.id || (isZoom && policy.require_zoom_proof && !zoomFile) || (attendanceStatus === "Hadir" && beforeCheckInTime)}
+                                            disabled={isCheckInDisabled || (attendanceStatus === "Hadir" && beforeCheckInTime)}
                                             className="btn-checkin-action"
                                         >
                                             {data?.approval_status === "pending"
@@ -1283,6 +1298,8 @@ function Absensi() {
                                             type="button"
                                             onClick={() => submitAttendance("out")}
                                             disabled={
+                                                profileLoading ||
+                                                !participant ||
                                                 loading ||
                                                 !data?.jam_masuk ||
                                                 !!data?.jam_pulang ||
@@ -1294,7 +1311,8 @@ function Absensi() {
                                             {data?.status === "Alpa" ? "Tidak hadir (Alpa)" : data?.jam_pulang ? "Sudah tercatat" : "Absen Pulang"}
                                         </button>
                                     </div>
-                                </div>
+                                    </div>
+                                )}
                             </div>
 
                             {/* KOLOM KANAN: Verifikasi GPS & Interactive Map */}

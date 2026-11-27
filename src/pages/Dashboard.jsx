@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+    ArrowUpRight,
     Calendar,
     CalendarCheck,
     Download,
@@ -12,7 +13,6 @@ import {
     UserCheck,
     BookOpen,
     Globe,
-    ArrowUpRight,
     Star,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
@@ -201,7 +201,7 @@ function ParticipantDashboard({ user }) {
     const taskCompletionRate = tasks.length ? Math.round((submittedTasks / tasks.length) * 100) : 0;
 
     return (
-        <div className="layout participant-panel">
+        <div className="layout">
             <Sidebar />
             <div className="content">
                 <main className="main participant-dashboard">
@@ -259,23 +259,13 @@ function ParticipantDashboard({ user }) {
                             </div>
 
                             <div className="pd-hero-sidebar">
-                                <div className="pd-hero-sidebar-row">
-                                    <div className="pd-info-box">
-                                        <span className="pd-info-label">
-                                            <Calendar size={13} /> Periode Magang
-                                        </span>
-                                        <span className="pd-info-val">
-                                            {formatPeriodDate(period?.tanggal_mulai)} – {formatPeriodDate(period?.tanggal_selesai)}
-                                        </span>
-                                    </div>
-                                    <div className="pd-info-box">
-                                        <span className="pd-info-label">
-                                            <UserCheck size={13} /> Pembimbing
-                                        </span>
-                                        <span className="pd-info-val">
-                                            {supervisor?.nama || supervisor?.name || "Belum Ditentukan"}
-                                        </span>
-                                    </div>
+                                <div className="pd-info-box">
+                                    <span className="pd-info-label">
+                                        <Calendar size={13} /> Periode Magang
+                                    </span>
+                                    <span className="pd-info-val">
+                                        {formatPeriodDate(period?.tanggal_mulai)} – {formatPeriodDate(period?.tanggal_selesai)}
+                                    </span>
                                 </div>
                                 <div className="pd-hero-actions">
                                     <Link

@@ -1052,8 +1052,8 @@ function Tugas() {
                           </td>
 
                           {/* Col 6: Aksi */}
-                          <td className="task-actions-cell" style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                            <div className="table-action-group task-action-group" style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
+                          <td className="task-actions-cell">
+                            <div className="table-action-group task-action-group">
                               {/* Detail Button */}
                               <button
                                 type="button"

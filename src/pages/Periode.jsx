@@ -115,6 +115,8 @@ function Periode() {
                             const key = nama.toLowerCase().trim();
                             pesertaMap.set(key, {
                                 id: m.id,
+                                registrationId: null,
+                                magangId: m.id,
                                 nim: m.participant_code || "-",
                                 nama: nama,
                                 status: m.status || "Terdaftar",
@@ -131,9 +133,20 @@ function Periode() {
                             const key = nama.toLowerCase().trim();
                             const nim = reg.user?.nim;
 
-                            // Cocokkan key secara presisi atau parsial
+                            // Prefer matching by NIM because display names may differ between legacy and account data.
                             let matchedKey = null;
+                            const normalizedNim = String(nim || "").trim();
+                            if (normalizedNim) {
+                                for (const [existingKey, existing] of pesertaMap.entries()) {
+                                    if (String(existing.nim || "").trim() === normalizedNim) {
+                                        matchedKey = existingKey;
+                                        break;
+                                    }
+                                }
+                            }
+
                             for (const existingKey of pesertaMap.keys()) {
+                                if (matchedKey) break;
                                 if (existingKey === key || existingKey.includes(key) || key.includes(existingKey)) {
                                     matchedKey = existingKey;
                                     break;
@@ -142,15 +155,18 @@ function Periode() {
 
                             if (matchedKey) {
                                 const existing = pesertaMap.get(matchedKey);
-                                if (nim && nim !== "-" && (!existing.nim || existing.nim === "-")) {
+                                if (nim && nim !== "-") {
                                     existing.nim = nim;
                                 }
+                                existing.registrationId = reg.id;
                                 if (reg.status) existing.status = reg.status;
                                 if (reg.user?.email) existing.email = reg.user.email;
                                 if (reg.asal_instansi) existing.instansi = reg.asal_instansi;
                             } else {
                                 pesertaMap.set(key, {
                                     id: reg.id,
+                                    registrationId: reg.id,
+                                    magangId: null,
                                     nim: nim || "-",
                                     nama: nama,
                                     status: reg.status || "Terdaftar",
@@ -264,8 +280,6 @@ function Periode() {
 
     const pesertaList = activePeriode?.peserta || [];
 
-    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-    const [editData, setEditData] = useState({ oldNpm: "", newNpm: "", oldNim: "", newNim: "", newNama: "", periodeId: null });
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [addData, setAddData] = useState({ nim: "", npm: "", nama: "", periodeId: 1 });
 
@@ -334,6 +348,7 @@ function Periode() {
                     ...p,
                     peserta: [...(p.peserta || []), {
                         id: savedParticipant.id,
+                        magangId: savedParticipant.id,
                         nim: savedParticipant.participant_code,
                         npm: savedParticipant.participant_code,
                         nama: savedParticipant.participant_name,
@@ -349,28 +364,6 @@ function Periode() {
         } catch (error) {
             window.alert(error.response?.data?.message || error.message || "Gagal menyimpan peserta.");
         }
-    };
-
-    const handleSaveEdit = (e) => {
-        e.preventDefault();
-        const newNimVal = editData.newNim || editData.newNpm;
-        const oldNimVal = editData.oldNim || editData.oldNpm;
-        const updatedPeriodes = periodes.map(p => {
-            if (p.id === editData.periodeId) {
-                return {
-                    ...p,
-                    peserta: p.peserta.map(peserta => 
-                        (peserta.nim === oldNimVal || peserta.npm === oldNimVal)
-                            ? { ...peserta, nim: newNimVal, npm: newNimVal, nama: editData.newNama } 
-                            : peserta
-                    )
-                };
-            }
-            return p;
-        });
-        setPeriodes(updatedPeriodes);
-        setIsEditModalOpen(false);
-        showToast("Data peserta berhasil diperbarui ✨");
     };
 
     // Helper avatar palette
@@ -506,32 +499,34 @@ function Periode() {
                                     </div>
                                 </div>
 
-                                <button
-                                    onClick={() => {
-                                        setAddData({ npm: "", nama: "", periodeId: activePeriode.id });
-                                        setIsAddModalOpen(true);
-                                    }}
-                                    style={{
-                                        display: "inline-flex",
-                                        alignItems: "center",
-                                        gap: "8px",
-                                        background: "linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)",
-                                        color: "#ffffff",
-                                        border: "none",
-                                        padding: "12px 22px",
-                                        borderRadius: "12px",
-                                        fontSize: "14px",
-                                        fontWeight: "600",
-                                        cursor: "pointer",
-                                        boxShadow: "0 10px 20px -5px rgba(37, 99, 235, 0.4)",
-                                        transition: "all 0.2s ease"
-                                    }}
-                                    onMouseEnter={(e) => e.currentTarget.style.transform = "translateY(-2px)"}
-                                    onMouseLeave={(e) => e.currentTarget.style.transform = "translateY(0)"}
-                                >
-                                    <Plus size={18} />
-                                    Tambah Peserta Baru
-                                </button>
+                                {!isPembimbing && (
+                                    <button
+                                        onClick={() => {
+                                            setAddData({ npm: "", nama: "", periodeId: activePeriode.id });
+                                            setIsAddModalOpen(true);
+                                        }}
+                                        style={{
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: "8px",
+                                            background: "linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)",
+                                            color: "#ffffff",
+                                            border: "none",
+                                            padding: "12px 22px",
+                                            borderRadius: "12px",
+                                            fontSize: "14px",
+                                            fontWeight: "600",
+                                            cursor: "pointer",
+                                            boxShadow: "0 10px 20px -5px rgba(37, 99, 235, 0.4)",
+                                            transition: "all 0.2s ease"
+                                        }}
+                                        onMouseEnter={(e) => e.currentTarget.style.transform = "translateY(-2px)"}
+                                        onMouseLeave={(e) => e.currentTarget.style.transform = "translateY(0)"}
+                                    >
+                                        <Plus size={18} />
+                                        Tambah Peserta Baru
+                                    </button>
+                                )}
                             </div>
                         </div>
 
@@ -668,8 +663,7 @@ function Periode() {
                                         <th style={{ padding: "16px 24px", fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em", width: "8%" }}>No</th>
                                         <th style={{ padding: "16px 24px", fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em", width: "16%" }}>NPM/NIM</th>
                                         <th style={{ padding: "16px 24px", fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em", width: "44%" }}>Nama Peserta</th>
-                                        <th style={{ padding: "16px 24px", fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em", width: isPembimbing ? "16%" : "32%" }}>Status</th>
-                                        {isPembimbing && <th style={{ padding: "16px 24px", fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em", textAlign: "center", width: "16%" }}>Aksi</th>}
+                                        <th style={{ padding: "16px 24px", fontSize: "12px", fontWeight: "700", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.06em", width: "32%" }}>Status</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -762,31 +756,12 @@ function Periode() {
                                                         </span>
                                                     </td>
 
-                                                    {isPembimbing && (
-                                                        <td style={{ padding: "16px 24px", textAlign: "center" }}>
-                                                            <span style={{
-                                                                display: "inline-flex",
-                                                                alignItems: "center",
-                                                                gap: "5px",
-                                                                padding: "5px 12px",
-                                                                borderRadius: "8px",
-                                                                background: "#f0fdf4",
-                                                                color: "#166534",
-                                                                border: "1px solid #bbf7d0",
-                                                                fontSize: "12px",
-                                                                fontWeight: "600"
-                                                            }}>
-                                                                <CheckCircle2 size={13} color="#16a34a" />
-                                                                Terdaftar Resmi
-                                                            </span>
-                                                        </td>
-                                                    )}
                                                 </tr>
                                             );
                                         })
                                     ) : (
                                         <tr>
-                                            <td colSpan={isPembimbing ? 5 : 4} style={{ padding: "48px 20px", textAlign: "center" }}>
+                                            <td colSpan={4} style={{ padding: "48px 20px", textAlign: "center" }}>
                                                 <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" }}>
                                                     <div style={{
                                                         width: "52px",
@@ -837,121 +812,6 @@ function Periode() {
                     </div>
                 </main>
             </div>
-
-            {/* Modal Edit Peserta */}
-            {isEditModalOpen && (
-                <div style={{
-                    position: "fixed",
-                    top: 0,
-                    left: 0,
-                    width: "100%",
-                    height: "100%",
-                    background: "rgba(15, 23, 42, 0.6)",
-                    display: "flex",
-                    justifyContent: "center",
-                    alignItems: "center",
-                    zIndex: 1000,
-                    backdropFilter: "blur(6px)",
-                    padding: "20px"
-                }}>
-                    <div style={{
-                        background: "#ffffff",
-                        padding: "32px",
-                        borderRadius: "18px",
-                        width: "440px",
-                        maxWidth: "100%",
-                        boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)"
-                    }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "22px" }}>
-                            <div>
-                                <h2 style={{ margin: "0 0 4px", fontSize: "20px", fontWeight: "800", color: "#0f172a" }}>Edit Data Peserta</h2>
-                                <p style={{ margin: 0, fontSize: "13px", color: "#64748b" }}>Perbarui identitas mahasiswa magang</p>
-                            </div>
-                            <button
-                                onClick={() => setIsEditModalOpen(false)}
-                                style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer", padding: "4px" }}
-                            >
-                                <X size={20} />
-                            </button>
-                        </div>
-
-                        <form onSubmit={handleSaveEdit} style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                            <div>
-                                <label style={{ display: "block", marginBottom: "6px", fontSize: "13px", fontWeight: "700", color: "#334155" }}>
-                                    NPM/NIM
-                                </label>
-                                <input 
-                                    type="text" 
-                                    value={editData.newNim || editData.newNpm || ""} 
-                                    onChange={(e) => setEditData({...editData, newNim: e.target.value, newNpm: e.target.value})}
-                                    style={{
-                                        width: "100%",
-                                        padding: "10px 14px",
-                                        borderRadius: "8px",
-                                        border: "1px solid #cbd5e1",
-                                        fontSize: "14px",
-                                        outline: "none"
-                                    }}
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label style={{ display: "block", marginBottom: "6px", fontSize: "13px", fontWeight: "700", color: "#334155" }}>
-                                    Nama Lengkap Peserta
-                                </label>
-                                <input 
-                                    type="text" 
-                                    value={editData.newNama} 
-                                    onChange={(e) => setEditData({...editData, newNama: e.target.value})}
-                                    style={{
-                                        width: "100%",
-                                        padding: "10px 14px",
-                                        borderRadius: "8px",
-                                        border: "1px solid #cbd5e1",
-                                        fontSize: "14px",
-                                        outline: "none"
-                                    }}
-                                    required
-                                />
-                            </div>
-                            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "12px" }}>
-                                <button
-                                    type="button"
-                                    onClick={() => setIsEditModalOpen(false)}
-                                    style={{
-                                        padding: "10px 18px",
-                                        borderRadius: "10px",
-                                        border: "1px solid #e2e8f0",
-                                        background: "#f8fafc",
-                                        color: "#475569",
-                                        fontWeight: "600",
-                                        fontSize: "13.5px",
-                                        cursor: "pointer"
-                                    }}
-                                >
-                                    Batal
-                                </button>
-                                <button
-                                    type="submit"
-                                    style={{
-                                        padding: "10px 22px",
-                                        borderRadius: "10px",
-                                        border: "none",
-                                        background: "#2563eb",
-                                        color: "#ffffff",
-                                        fontWeight: "700",
-                                        fontSize: "13.5px",
-                                        cursor: "pointer",
-                                        boxShadow: "0 4px 10px rgba(37, 99, 235, 0.25)"
-                                    }}
-                                >
-                                    Simpan Perubahan
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
 
             {/* Modal Tambah Peserta */}
             {isAddModalOpen && (

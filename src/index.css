@@ -562,6 +562,45 @@ td { color: #334155; }
 .enterprise-table.task-table th:nth-child(5), .enterprise-table.task-table td:nth-child(5) { width: 19%; }
 .enterprise-table.task-table th:nth-child(6), .enterprise-table.task-table td:nth-child(6) { width: 22%; }
 
+.enterprise-table.task-table {
+  min-width: 970px !important;
+  table-layout: fixed !important;
+}
+.enterprise-table.task-table th,
+.enterprise-table.task-table td {
+  box-sizing: border-box !important;
+  padding: 10px 8px !important;
+}
+.enterprise-table.task-table th:nth-child(1),
+.enterprise-table.task-table td:nth-child(1) { width: 45px !important; min-width: 45px !important; }
+.enterprise-table.task-table th:nth-child(2),
+.enterprise-table.task-table td:nth-child(2) { width: 230px !important; min-width: 230px !important; }
+.enterprise-table.task-table th:nth-child(3),
+.enterprise-table.task-table td:nth-child(3) { width: 105px !important; min-width: 105px !important; }
+.enterprise-table.task-table th:nth-child(4),
+.enterprise-table.task-table td:nth-child(4) { width: 170px !important; min-width: 170px !important; }
+.enterprise-table.task-table th:nth-child(5),
+.enterprise-table.task-table td:nth-child(5) { width: 160px !important; min-width: 160px !important; }
+.enterprise-table.task-table th:nth-child(6),
+.enterprise-table.task-table td:nth-child(6) {
+  width: 260px !important;
+  min-width: 260px !important;
+  text-align: center !important;
+}
+.enterprise-table.task-table .task-action-group {
+  display: grid !important;
+  grid-template-columns: repeat(3, max-content) !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  white-space: normal !important;
+}
+.enterprise-table.task-table .task-actions-cell .action-btn {
+  justify-content: center !important;
+  gap: 4px !important;
+  padding: 5px 7px !important;
+  font-size: 11px !important;
+}
+
 .col-num { color: #64748b; font-weight: 600; width: 48px; }
 .col-title-wrap { display: flex; flex-direction: column; gap: 3px; max-width: 320px; }
 .item-main-title { font-weight: 700; color: #1e293b; font-size: 0.94rem; line-height: 1.35; }
