@@ -95,7 +95,7 @@ const emptyForm = {
 };
 
 export default function Logbook() {
-    const currentMonthStr = useMemo(() => new Date().toISOString().slice(0, 7), []);
+    const currentMonthStr = useMemo(() => getTodayStr().slice(0, 7), []);
     const [currentUser] = useState(() => getStoredUser());
     const role = normalizeRole(currentUser?.role || "pemagang");
     const isStaff = role === "admin" || role === "pembimbing";
@@ -298,6 +298,14 @@ export default function Logbook() {
 
     const handleSaveForm = async (e) => {
         e.preventDefault();
+        if (form.tanggal > getTodayStr()) {
+            setFormError("Tanggal logbook tidak boleh lebih dari hari ini.");
+            return;
+        }
+        if (form.jam_mulai && form.jam_selesai && form.jam_selesai <= form.jam_mulai) {
+            setFormError("Jam selesai harus lebih akhir daripada jam mulai.");
+            return;
+        }
         setSaving(true);
         setFormError("");
         setNotice("");
@@ -1219,6 +1227,7 @@ export default function Logbook() {
                                             <input
                                                 type="date"
                                                 required
+                                                max={getTodayStr()}
                                                 value={form.tanggal}
                                                 onChange={(e) => setForm((p) => ({ ...p, tanggal: e.target.value }))}
                                                 style={{ width: "100%", padding: "9px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13px", boxSizing: "border-box" }}
@@ -1252,15 +1261,17 @@ export default function Logbook() {
                                         <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#334155", marginBottom: "5px" }}>
                                             Kategori Kegiatan
                                         </label>
-                                        <input
-                                            type="text"
+                                        <select
                                             required
-                                            maxLength={50}
-                                            placeholder="Contoh: Teknis, Rapat, Administrasi, Desain UI, dll."
                                             value={form.kategori}
                                             onChange={(e) => setForm((p) => ({ ...p, kategori: e.target.value }))}
                                             style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", boxSizing: "border-box", background: "#ffffff" }}
-                                        />
+                                        >
+                                            <option value="">Pilih kategori kegiatan</option>
+                                            {KATEGORI_OPTIONS.map((category) => (
+                                                <option key={category} value={category}>{category}</option>
+                                            ))}
+                                        </select>
                                     </div>
 
                                     <div>

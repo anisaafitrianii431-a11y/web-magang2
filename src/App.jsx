@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AdminLayout from "./pages/admin/AdminLayout";
+import AdminDashboard from "./pages/admin/AdminDashboard";
 import DaftarPemagang from "./components/DaftarPemagang";
 import KelolaLokasi from "./components/KelolaLokasi";
 import KelolaPembimbing from "./components/KelolaPembimbing";
@@ -83,14 +84,15 @@ function App() {
                     path="/admin"
                     element={<ProtectedRoute allowedRole="admin"><AdminLayout /></ProtectedRoute>}
                 >
-                    <Route index element={<Navigate to="/admin/pendaftaran" replace />} />
+                    <Route index element={<Navigate to="/admin/dashboard" replace />} />
+                    <Route path="dashboard" element={<AdminDashboard />} />
                     <Route path="pendaftaran" element={<DaftarPemagang />} />
                     <Route path="periode" element={<KelolaPeriode />} />
                     <Route path="pembimbing" element={<KelolaPembimbing />} />
                     <Route path="lokasi" element={<KelolaLokasi />} />
                     <Route path="akun-peserta" element={<KelolaAkunPeserta />} />
                     <Route path="landing-page" element={<LandingPageManagement />} />
-                    <Route path="*" element={<Navigate to="/admin/pendaftaran" replace />} />
+                    <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
                 </Route>
 
                 <Route path="*" element={<Navigate to="/" replace />} />

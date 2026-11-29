@@ -1,29 +1,40 @@
 import { useEffect, useState } from 'react';
+import { API_BASE_URL } from '../../config/api';
 import { Star, User } from 'lucide-react';
 
 function ListKomentar({ refreshTrigger }) {
   const [komentarList, setKomentarList] = useState([]);
   const [avgRating, setAvgRating] = useState(5.0);
   const [loading, setLoading] = useState(true);
-
-  const fetchKomentar = () => {
-    fetch('http://127.0.0.1:8000/api/komentar', {
-      headers: { 'Accept': 'application/json' }
-    })
-      .then(res => res.json())
-      .then(result => {
-        setKomentarList(result.data || []);
-        setAvgRating(result.avg_rating || 5.0);
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error('Error fetching komentar:', err);
-        setLoading(false);
-      });
-  };
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    fetchKomentar();
+    const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    fetch(`${API_BASE_URL}/komentar`, {
+      headers: { 'Accept': 'application/json' },
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`Server merespons dengan status ${res.status}.`);
+        return res.json();
+      })
+      .then(result => {
+        setKomentarList(Array.isArray(result.data) ? result.data : []);
+        setAvgRating(result.avg_rating ?? 5.0);
+      })
+      .catch(err => {
+        if (err.name === 'AbortError') return;
+        console.error('Error fetching komentar:', err);
+        setKomentarList([]);
+        setError('Ulasan belum dapat dimuat. Silakan coba lagi nanti.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
   }, [refreshTrigger]);
 
   return (
@@ -34,6 +45,8 @@ function ListKomentar({ refreshTrigger }) {
 
       {loading ? (
         <p className="no-comments">Memuat ulasan pengguna...</p>
+      ) : error ? (
+        <p className="landing-data-error" role="alert">{error}</p>
       ) : komentarList.length === 0 ? (
         <p className="no-comments">Belum ada komentar atau ulasan pengguna.</p>
       ) : (

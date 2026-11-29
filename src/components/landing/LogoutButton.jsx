@@ -1,4 +1,5 @@
 import React from 'react';
+import { API_BASE_URL } from '../../config/api';
 import { LogOut } from 'lucide-react';
 
 function LogoutButton({ onLogoutSuccess }) {
@@ -6,7 +7,7 @@ function LogoutButton({ onLogoutSuccess }) {
     const token = localStorage.getItem('token');
     try {
       if (token) {
-        await fetch('http://127.0.0.1:8000/api/logout', {
+        await fetch(`${API_BASE_URL}/logout`, {
           method: 'POST',
           headers: {
             'Accept': 'application/json',

@@ -2,13 +2,14 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, FileText, Save } from "lucide-react";
 import api from "../../services/api";
 
-const MAX_FILE_SIZE_MB = 10;
+const MIN_FILE_SIZE_KB = 250;
+const MAX_FILE_SIZE_KB = 5 * 1024;
 const MIN_PHOTO_TARGET_SIZE_KB = 50;
 const MAX_PHOTO_TARGET_SIZE_KB = 1024;
 
 export default function PengaturanKompresi() {
-    const [maxFileSizeMb, setMaxFileSizeMb] = useState("10");
-    const [photoTargetSizeKb, setPhotoTargetSizeKb] = useState("100");
+    const [maxFileSizeKb, setMaxFileSizeKb] = useState(String(MAX_FILE_SIZE_KB));
+    const [photoTargetSizeKb, setPhotoTargetSizeKb] = useState("500");
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
@@ -20,7 +21,9 @@ export default function PengaturanKompresi() {
         api.get("/admin/pengaturan-kompresi")
             .then((response) => {
                 if (!cancelled) {
-                    setMaxFileSizeMb(String(response.data?.data?.max_file_size_mb ?? ""));
+                    const maxSizeKb = response.data?.data?.max_file_size_kb
+                        ?? Math.round(Number(response.data?.data?.max_file_size_mb) * 1024);
+                    setMaxFileSizeKb(String(maxSizeKb));
                     setPhotoTargetSizeKb(String(response.data?.data?.photo_target_size_kb ?? ""));
                 }
             })
@@ -40,10 +43,10 @@ export default function PengaturanKompresi() {
 
     const saveSettings = async (event) => {
         event.preventDefault();
-        const parsedMaxFileSizeMb = Number(maxFileSizeMb);
+        const parsedMaxFileSizeKb = Number(maxFileSizeKb);
         const parsedPhotoTargetSizeKb = Number(photoTargetSizeKb);
-        if (!Number.isInteger(parsedMaxFileSizeMb) || parsedMaxFileSizeMb < 1 || parsedMaxFileSizeMb > MAX_FILE_SIZE_MB) {
-            setError(`Masukkan bilangan bulat antara 1 dan ${MAX_FILE_SIZE_MB} MB.`);
+        if (!Number.isInteger(parsedMaxFileSizeKb) || parsedMaxFileSizeKb < MIN_FILE_SIZE_KB || parsedMaxFileSizeKb > MAX_FILE_SIZE_KB) {
+            setError(`Masukkan bilangan bulat antara ${MIN_FILE_SIZE_KB} KB dan 5 MB.`);
             setSuccess("");
             return;
         }
@@ -63,14 +66,25 @@ export default function PengaturanKompresi() {
 
         try {
             const response = await api.put("/admin/pengaturan-kompresi", {
-                max_file_size_mb: parsedMaxFileSizeMb,
+                max_file_size_kb: parsedMaxFileSizeKb,
                 photo_target_size_kb: parsedPhotoTargetSizeKb,
             });
-            setMaxFileSizeMb(String(response.data?.data?.max_file_size_mb ?? parsedMaxFileSizeMb));
+            setMaxFileSizeKb(String(response.data?.data?.max_file_size_kb ?? parsedMaxFileSizeKb));
             setPhotoTargetSizeKb(String(response.data?.data?.photo_target_size_kb ?? parsedPhotoTargetSizeKb));
             setSuccess(response.data?.message || "Pengaturan kompresi berkas berhasil disimpan.");
         } catch (requestError) {
-            setError(requestError.response?.data?.message || "Pengaturan batas ukuran gagal disimpan.");
+            const responseData = requestError.response?.data;
+            const validationErrors = responseData?.errors
+                ? Object.values(responseData.errors).flat().join(" ")
+                : "";
+            const message = validationErrors
+                || responseData?.message
+                || (requestError.code === "ERR_NETWORK"
+                    ? "Server tidak dapat dijangkau. Periksa koneksi dan pastikan backend sedang berjalan."
+                    : requestError.response
+                        ? `Pengaturan batas ukuran gagal disimpan (HTTP ${requestError.response.status}).`
+                        : requestError.message || "Pengaturan batas ukuran gagal disimpan.");
+            setError(message);
         } finally {
             setSaving(false);
         }
@@ -82,9 +96,9 @@ export default function PengaturanKompresi() {
                 <p style={{ margin: "0 0 6px", color: "#4f46e5", fontSize: "12px", fontWeight: 800, letterSpacing: "1px" }}>
                     PENGATURAN BERKAS
                 </p>
-                <h1 style={{ margin: 0, color: "#0f172a", fontSize: "24px" }}>Pengaturan kompresi berkas pendaftaran</h1>
+                <h1 style={{ margin: 0, color: "#0f172a", fontSize: "24px" }}>Pengaturan ukuran dan kompresi berkas</h1>
                 <p style={{ margin: "8px 0 0", color: "#64748b", fontSize: "14px", lineHeight: 1.6 }}>
-                    Atur batas surat pengantar dan target kompresi pas foto yang berlaku untuk semua peserta.
+                    Atur batas ukuran PDF dan foto yang berlaku untuk semua peserta.
                 </p>
             </section>
 
@@ -96,40 +110,40 @@ export default function PengaturanKompresi() {
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
                             <div style={{ padding: "18px", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
                                 <label htmlFor="max-letter-size" style={{ display: "block", marginBottom: "8px", color: "#334155", fontSize: "14px", fontWeight: 700 }}>
-                                    Batas maksimum surat pengantar
+                                    Batas maksimum dokumen PDF
                                 </label>
                                 <div style={{ display: "flex", alignItems: "center", gap: "10px", maxWidth: "320px" }}>
                                     <input
                                         id="max-letter-size"
                                         type="number"
-                                        min="1"
-                                        max={MAX_FILE_SIZE_MB}
+                                        min={MIN_FILE_SIZE_KB}
+                                        max={MAX_FILE_SIZE_KB}
                                         step="1"
-                                        value={maxFileSizeMb}
+                                        value={maxFileSizeKb}
                                         onChange={(event) => {
-                                            setMaxFileSizeMb(event.target.value);
+                                            setMaxFileSizeKb(event.target.value);
                                             setError("");
                                             setSuccess("");
                                         }}
                                         required
                                         style={{ width: "100%", padding: "11px 12px", border: "1px solid #cbd5e1", borderRadius: "8px", color: "#0f172a", fontSize: "15px" }}
                                     />
-                                    <span style={{ color: "#475569", fontWeight: 700 }}>MB</span>
+                                    <span style={{ color: "#475569", fontWeight: 700 }}>KB</span>
                                 </div>
                                 <p style={{ margin: "9px 0 0", color: "#64748b", fontSize: "12px", lineHeight: 1.6 }}>
-                                    Batas file surat setelah kompresi. Nilai yang diizinkan 1–{MAX_FILE_SIZE_MB} MB.
+                                    Batas ukuran dokumen PDF setelah kompresi otomatis. Nilai yang diizinkan {MIN_FILE_SIZE_KB} KB–5 MB.
                                 </p>
                                 <div style={{ display: "flex", gap: "10px", alignItems: "flex-start", marginTop: "14px", padding: "12px", borderRadius: "9px", background: "#eff6ff", color: "#1e40af", fontSize: "12px", lineHeight: 1.6 }}>
                                     <FileText size={17} style={{ flexShrink: 0, marginTop: "1px" }} />
                                     <span>
-                                        Kompresi surat tetap menargetkan 100 KB. Jika target tidak tercapai, berkas masih dapat dikirim selama tidak melebihi batas ini.
+                                        PDF akan diubah ukurannya dan dikompres ke batas ini untuk menjaga kualitas serta mempercepat unggahan.
                                     </span>
                                 </div>
                             </div>
 
                             <div style={{ padding: "18px", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
                                 <label htmlFor="photo-target-size" style={{ display: "block", marginBottom: "8px", color: "#334155", fontSize: "14px", fontWeight: 700 }}>
-                                    Target maksimum kompresi pas foto formal
+                                    Batas maksimum kompresi foto
                                 </label>
                                 <div style={{ display: "flex", alignItems: "center", gap: "10px", maxWidth: "320px" }}>
                                     <input
@@ -150,12 +164,12 @@ export default function PengaturanKompresi() {
                                     <span style={{ color: "#475569", fontWeight: 700 }}>KB</span>
                                 </div>
                                 <p style={{ margin: "9px 0 0", color: "#64748b", fontSize: "12px", lineHeight: 1.6 }}>
-                                    Nilai yang diizinkan {MIN_PHOTO_TARGET_SIZE_KB}–{MAX_PHOTO_TARGET_SIZE_KB} KB. Nilai awal 100 KB.
+                                    Nilai yang diizinkan {MIN_PHOTO_TARGET_SIZE_KB}–{MAX_PHOTO_TARGET_SIZE_KB} KB. Nilai awal 500 KB.
                                 </p>
                                 <div style={{ display: "flex", gap: "10px", alignItems: "flex-start", marginTop: "14px", padding: "12px", borderRadius: "9px", background: "#eff6ff", color: "#1e40af", fontSize: "12px", lineHeight: 1.6 }}>
                                     <FileText size={17} style={{ flexShrink: 0, marginTop: "1px" }} />
                                     <span>
-                                        Foto otomatis dikompres ke target ini. Jika hasilnya masih lebih besar, peserta diminta memilih foto lain.
+                                        Foto akan diubah ukurannya dan dikompres ke batas ini untuk menjaga kualitas serta mempercepat unggahan.
                                     </span>
                                 </div>
                             </div>

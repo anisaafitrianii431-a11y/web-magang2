@@ -196,9 +196,9 @@ function LandingPage({ initialAuthTab }) {
           </div>
         ) : activeSection === 'detail-aktivitas' ? (
           <DetailAktivitas
+            key={selectedAktivitasId}
             id={selectedAktivitasId}
             onBack={() => setActiveSection('beranda')}
-            onOpenAuth={() => openAuthView('login')}
             user={user}
             token={token}
           />

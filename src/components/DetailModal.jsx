@@ -10,6 +10,10 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
   const [downloadError, setDownloadError] = useState('');
   const [selectedStatus, setSelectedStatus] = useState(laporan?.status_laporan || 'Menunggu Review');
 
+  useEffect(() => {
+    setSelectedStatus(laporan?.status_laporan || 'Menunggu Review');
+  }, [laporan?.id_laporan, laporan?.status_laporan]);
+
   useEffect(() => () => {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
   }, [previewUrl]);
@@ -318,9 +322,9 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                 onChange={(event) => setSelectedStatus(event.target.value)}
                 style={{ width: '100%', height: '40px', borderRadius: '8px', border: '1.5px solid #cbd5e1', padding: '0 12px', fontSize: '13px' }}
               >
-                <option value="Menunggu Review">Review</option>
-                <option value="Disetujui">Selesai</option>
-                {laporan.status_laporan === 'Revisi' && <option value="Revisi">Revisi</option>}
+                <option value="Menunggu Review">Menunggu Review</option>
+                <option value="Revisi">Revisi</option>
+                <option value="Disetujui">Disetujui</option>
               </select>
               {statusError && <p role="alert" style={{ color: '#b91c1c', fontSize: '12px', marginTop: '6px' }}>{statusError}</p>}
             </div>

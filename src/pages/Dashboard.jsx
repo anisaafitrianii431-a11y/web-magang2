@@ -50,7 +50,6 @@ function getPhotoUrl(photo) {
     return `${API_BASE_URL.replace(/\/api\/?$/, "")}/storage/${path}`;
 }
 
-
 function getGreeting() {
     const hour = new Date().getHours();
     if (hour < 11) return "Selamat Pagi";
@@ -1034,7 +1033,7 @@ function AdminDashboard({ user }) {
                         </div>
                         <div className="admin-welcome-badge">
                             <span>🛡️</span>
-                            <small>Super Admin</small>
+                            <small>Admin</small>
                         </div>
                     </div>
 

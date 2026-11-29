@@ -16,6 +16,8 @@ import {
     X,
 } from "lucide-react";
 import api from "../../services/api";
+import { API_BASE_URL } from "../../config/api";
+import { getYouTubeVideoId } from "../../utils/youtube";
 import "./LandingPageManagement.css";
 
 const getErrorMessage = (error, fallback) => {
@@ -32,7 +34,7 @@ const resolveStorageUrl = (path) => {
     // Blob URL (preview lokal saat upload) → kembalikan apa adanya
     if (path.startsWith("blob:")) return path;
     // Path relatif seperti "storage/uploads/..." → prepend base Laravel
-    const base = "http://127.0.0.1:8000";
+    const base = API_BASE_URL.replace(/\/api\/?$/, "");
     return base + (path.startsWith("/") ? path : "/" + path);
 };
 
@@ -65,7 +67,7 @@ const emptyAktivitas = {
     lokasi: "",
     status: "active",
     foto: null,
-    video: "",
+    video: null,
 };
 
 const tabs = [
@@ -93,13 +95,10 @@ function LandingPageManagement() {
     const [fotoFile, setFotoFile] = useState(null);
     const [removeFoto, setRemoveFoto] = useState(false);
     const [fotoPreview, setFotoPreview] = useState("");
-    const fotoInputRef = useRef(null);
-
-    const [videoFile, setVideoFile] = useState(null);
     const [videoUrl, setVideoUrl] = useState("");
     const [removeVideo, setRemoveVideo] = useState(false);
     const [videoPreview, setVideoPreview] = useState("");
-    const videoInputRef = useRef(null);
+    const fotoInputRef = useRef(null);
 
     const loadData = useCallback(async () => {
         setLoading(true);
@@ -133,6 +132,8 @@ function LandingPageManagement() {
         setFotoFile(null);
         setRemoveFoto(false);
         setFotoPreview("");
+        setRemoveVideo(false);
+        setVideoPreview("");
         if (type === "profil") setForm({ ...emptyProfile, ...(item || {}) });
         if (type === "alumni") setForm({ ...emptyAlumni, ...(item || {}) });
         if (type === "aktivitas") {
@@ -147,7 +148,7 @@ function LandingPageManagement() {
 
             // Jika item sudah punya video, tampilkan preview atau URL YouTube
             const rawVideo = String(item?.video || item?.video_url || "").trim();
-            if (/^https?:\/\//i.test(rawVideo) && !rawVideo.includes("/storage/")) {
+            if (getYouTubeVideoId(rawVideo)) {
                 setVideoUrl(rawVideo);
                 setVideoPreview("");
             } else if (item?.video_url) {
@@ -170,7 +171,6 @@ function LandingPageManagement() {
         setFotoFile(null);
         setRemoveFoto(false);
         setFotoPreview("");
-        setVideoFile(null);
         setVideoUrl("");
         setRemoveVideo(false);
         setVideoPreview("");
@@ -203,16 +203,14 @@ function LandingPageManagement() {
                     status: form.status,
                 };
 
-                if (fotoFile || videoFile || removeFoto || removeVideo) {
+                if (fotoFile || removeFoto) {
                     const formData = new FormData();
                     Object.entries(aktivitasData).forEach(([key, val]) => {
                         if (val !== null && val !== undefined) formData.append(key, val);
                     });
                     if (fotoFile) formData.append("foto", fotoFile);
                     else if (editingId && removeFoto) formData.append("foto", "");
-
-                    if (videoFile) formData.append("video", videoFile);
-                    else if (trimmedVideoUrl) formData.append("video", trimmedVideoUrl);
+                    if (trimmedVideoUrl) formData.append("video", trimmedVideoUrl);
                     else if (editingId && removeVideo) formData.append("video", "");
 
                     if (editingId) formData.append("_method", "PUT");
@@ -223,7 +221,7 @@ function LandingPageManagement() {
                     await api[editingId ? "put" : "post"](path, {
                         ...aktivitasData,
                         ...(trimmedVideoUrl ? { video: trimmedVideoUrl } : {}),
-                        ...(!trimmedVideoUrl && editingId && removeFoto ? { foto: null } : {}),
+                        ...(removeFoto ? { foto: null } : {}),
                         ...(!trimmedVideoUrl && editingId && removeVideo ? { video: null } : {}),
                     });
                 }
@@ -591,7 +589,7 @@ function LandingPageManagement() {
                                         )}
                                     </div>
 
-                                    {/* Input Link YouTube & Upload Video Kegiatan */}
+                                    {/* Video aktivitas menggunakan tautan YouTube saja. */}
                                     <label className="landing-admin-field wide">
                                         <span>Link Video YouTube Kegiatan (Opsional)</span>
                                         <input
@@ -602,58 +600,34 @@ function LandingPageManagement() {
                                                 const nextUrl = e.target.value;
                                                 setVideoUrl(nextUrl);
                                                 if (nextUrl.trim()) {
-                                                    setVideoFile(null);
                                                     setVideoPreview("");
                                                     setRemoveVideo(false);
-                                                    if (videoInputRef.current) videoInputRef.current.value = "";
                                                 } else if (editingId && form.video) {
                                                     setRemoveVideo(true);
                                                 }
                                             }}
                                         />
+                                        <small>Video tampil di bagian Aktivitas landing page, diputar senyap saat terlihat, dan suaranya dapat dinyalakan dari kontrol YouTube.</small>
                                     </label>
 
                                     <div className="landing-admin-field wide landing-admin-foto-field" style={{ marginTop: "14px" }}>
-                                        <span>Atau Unggah File Video Kegiatan (Opsional)</span>
-                                        <input
-                                            ref={videoInputRef}
-                                            id="landing-admin-video"
-                                            type="file"
-                                            accept="video/mp4,video/webm,video/ogg,video/quicktime"
-                                            style={{ display: "none" }}
-                                            onChange={(e) => {
-                                                const file = e.target.files[0];
-                                                if (!file) return;
-                                                setVideoFile(file);
-                                                setVideoUrl("");
-                                                setRemoveVideo(false);
-                                                setVideoPreview(URL.createObjectURL(file));
-                                            }}
-                                        />
+                                        <span>{videoPreview ? "Video lama tersimpan" : "Pratinjau video"}</span>
                                         {videoPreview ? (
                                             <div className="landing-admin-foto-preview-wrap">
                                                 <video
+                                                    className="landing-admin-video-preview"
                                                     src={videoPreview}
                                                     controls
-                                                    style={{ width: "100%", maxHeight: "200px", borderRadius: "8px", background: "#000" }}
+                                                    preload="metadata"
                                                 />
                                                 <div className="landing-admin-foto-preview-actions">
-                                                    <button
-                                                        type="button"
-                                                        className="landing-admin-button secondary"
-                                                        onClick={() => videoInputRef.current?.click()}
-                                                    >
-                                                        <Video size={15} /> Ganti video
-                                                    </button>
                                                     <button
                                                         type="button"
                                                         className="landing-admin-icon-button danger"
                                                         aria-label="Hapus video"
                                                         onClick={() => {
-                                                            setVideoFile(null);
                                                             setRemoveVideo(Boolean(editingId && form.video));
                                                             setVideoPreview("");
-                                                            if (videoInputRef.current) videoInputRef.current.value = "";
                                                         }}
                                                     >
                                                         <X size={16} />
@@ -661,17 +635,14 @@ function LandingPageManagement() {
                                                 </div>
                                             </div>
                                         ) : (
-                                            <button
-                                                type="button"
-                                                className="landing-admin-foto-upload-btn"
-                                                onClick={() => videoInputRef.current?.click()}
-                                            >
+                                            <div className="landing-admin-video-note">
                                                 <Video size={28} />
-                                                <span>Klik untuk unggah video kegiatan</span>
-                                                <small>Format MP4, WebM, MOV – maks. 100 MB</small>
-                                            </button>
+                                                <span>Gunakan tautan YouTube di atas</span>
+                                                <small>Video tampil senyap di bagian Aktivitas.</small>
+                                            </div>
                                         )}
                                     </div>
+
                                 </>
                             )}
                         </div>

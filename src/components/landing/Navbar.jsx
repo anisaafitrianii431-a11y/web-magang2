@@ -1,8 +1,11 @@
-import { GraduationCap, LogIn, UserCheck, LogOut, Home, Building2, Users, Activity, MessageSquare } from 'lucide-react';
+import { useState } from 'react';
+import { LogIn, UserCheck, LogOut, Home, Building2, Users, Activity, MessageSquare, Menu, X } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
 
 function Navbar({ activeSection, setActiveSection, user, token, onOpenAuth, onLogout, onGoToDashboard }) {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const scrollToSection = (sectionId) => {
+    setMobileMenuOpen(false);
     setActiveSection(sectionId);
     if (sectionId === 'auth') return;
     
@@ -24,7 +27,7 @@ function Navbar({ activeSection, setActiveSection, user, token, onOpenAuth, onLo
   return (
     <nav className="main-navbar">
       <div className="nav-container">
-        <div className="nav-brand" onClick={() => scrollToSection('beranda')} style={{ cursor: 'pointer' }}>
+        <button type="button" className="nav-brand" onClick={() => scrollToSection('beranda')} aria-label="Kembali ke Beranda">
           <div className="brand-logo">
             <img src="/logo.png" alt="Logo PAM-TECHNO" style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: '50%' }} />
           </div>
@@ -32,9 +35,20 @@ function Navbar({ activeSection, setActiveSection, user, token, onOpenAuth, onLo
             <span className="brand-title">PAM-TECHNO</span>
             <span className="brand-sub">PORTAL MAGANG</span>
           </div>
-        </div>
+        </button>
 
-        <div className="nav-links">
+        <button
+          type="button"
+          className="nav-mobile-toggle"
+          aria-label={mobileMenuOpen ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="landing-navigation"
+          onClick={() => setMobileMenuOpen((open) => !open)}
+        >
+          {mobileMenuOpen ? <X size={21} /> : <Menu size={21} />}
+        </button>
+
+        <div id="landing-navigation" className={`nav-links${mobileMenuOpen ? ' nav-links-open' : ''}`}>
           <button
             type="button"
             className={`nav-item ${activeSection === 'beranda' ? 'active' : ''}`}
@@ -83,13 +97,16 @@ function Navbar({ activeSection, setActiveSection, user, token, onOpenAuth, onLo
               <button
                 type="button"
                 className="btn-user-profile"
-                onClick={onGoToDashboard || (() => setActiveSection('auth'))}
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  (onGoToDashboard || (() => setActiveSection('auth')))();
+                }}
                 title="Kembali ke Dashboard Peserta"
               >
                 <div className="nav-avatar" style={{ overflow: 'hidden' }}>
                   {user?.foto ? (
                     <img 
-                      src={user.foto.startsWith('data:') || /^https?:\/\//i.test(user.foto) ? user.foto : `${(API_BASE_URL || 'http://127.0.0.1:8000/api').replace(/\/api\/?$/, '')}/storage/${String(user.foto).replace(/^\/+/, '').replace(/^storage\//, '')}`} 
+                      src={user.foto.startsWith('data:') || /^https?:\/\//i.test(user.foto) ? user.foto : `${(API_BASE_URL).replace(/\/api\/?$/, '')}/storage/${String(user.foto).replace(/^\/+/, '').replace(/^storage\//, '')}`}
                       alt="Avatar" 
                       style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
                       onError={(e) => {
@@ -113,12 +130,12 @@ function Navbar({ activeSection, setActiveSection, user, token, onOpenAuth, onLo
                   <span style={{ fontSize: '10.5px', color: '#818cf8', fontWeight: 600 }}>Ke Dashboard →</span>
                 </div>
               </button>
-              <button type="button" className="btn-icon-logout" onClick={onLogout} title="Keluar">
+              <button type="button" className="btn-icon-logout" onClick={() => { setMobileMenuOpen(false); onLogout(); }} title="Keluar">
                 <LogOut size={16} />
               </button>
             </div>
           ) : (
-            <button type="button" className="btn btn-nav-login" onClick={onOpenAuth}>
+            <button type="button" className="btn btn-nav-login" aria-label="Masuk atau daftar" onClick={() => { setMobileMenuOpen(false); onOpenAuth(); }}>
               <LogIn size={16} />
               <span>Masuk / Daftar</span>
             </button>

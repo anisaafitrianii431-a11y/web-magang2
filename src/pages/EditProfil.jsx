@@ -14,6 +14,7 @@ import {
     ArrowLeft,
     ShieldCheck,
     Eye,
+    EyeOff,
     X,
     ExternalLink,
     Maximize2,
@@ -39,6 +40,11 @@ export default function EditProfil() {
             return null;
         }
     });
+    const isAdmin = ["admin", "administrator"].includes(
+        String(currentUser?.role || "").trim().toLowerCase()
+    );
+    const isPembimbing = String(currentUser?.role || "").trim().toLowerCase() === "pembimbing";
+    const isStaffProfile = isAdmin || isPembimbing;
 
     const [formData, setFormData] = useState({
         nama: "",
@@ -60,6 +66,8 @@ export default function EditProfil() {
     const [error, setError] = useState("");
     const [fieldErrors, setFieldErrors] = useState({});
     const [showPhotoModal, setShowPhotoModal] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
+    const [showPasswordConfirmation, setShowPasswordConfirmation] = useState(false);
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -202,10 +210,11 @@ export default function EditProfil() {
             data.append("name", formData.nama.trim());
             if (formData.email) data.append("email", formData.email.trim());
             if (formData.nim) data.append("nim", formData.nim.trim());
-            if (formData.no_hp) data.append("no_hp", formData.no_hp.trim());
+            if (isPembimbing) data.append("no_hp", formData.no_hp.trim());
             if (formData.program_studi) data.append("program_studi", formData.program_studi.trim());
             if (formData.alamat) data.append("alamat", formData.alamat.trim());
             if (formData.password) data.append("password", formData.password);
+            if (formData.password) data.append("password_confirmation", formData.password_confirmation);
             if (fotoFile) data.append("foto", fotoFile);
 
             const res = await api.post("/me/update", data, {
@@ -295,9 +304,13 @@ export default function EditProfil() {
                                 <span style={{ display: "inline-block", width: "7px", height: "7px", borderRadius: "50%", background: "#6366f1", marginRight: "6px" }}></span>
                                 PENGATURAN AKUN
                             </div>
-                            <h1>Edit Profil Peserta</h1>
+                            <h1>{isAdmin ? "Profil Admin" : isPembimbing ? "Profil Pembimbing" : "Edit Profil Peserta"}</h1>
                             <p className="subtitle">
-                                Kelola data pribadi, informasi kontak, foto profil, dan keamanan akun magang Anda.
+                                {isAdmin
+                                    ? "Kelola nama, email, foto profil, dan keamanan akun admin Anda."
+                                    : isPembimbing
+                                        ? "Kelola nama, email, nomor telepon, foto profil, dan keamanan akun pembimbing Anda."
+                                        : "Kelola data pribadi, informasi kontak, foto profil, dan keamanan akun magang Anda."}
                             </p>
                         </div>
 
@@ -545,13 +558,13 @@ export default function EditProfil() {
                                         </div>
 
                                         <h3 style={{ margin: "0 0 4px", fontSize: "18px", fontWeight: "800", color: "#0f172a" }}>
-                                            {formData.nama || "Peserta Magang"}
+                                            {formData.nama || (isAdmin ? "Administrator" : isPembimbing ? "Pembimbing" : "Peserta Magang")}
                                         </h3>
                                         <p style={{ margin: "0 0 16px", fontSize: "13px", color: "#64748b" }}>
                                             {formData.email || "email@contoh.com"}
                                         </p>
 
-                                        <div
+                                        {!isStaffProfile && <div
                                             style={{
                                                 display: "inline-flex",
                                                 alignItems: "center",
@@ -568,7 +581,13 @@ export default function EditProfil() {
                                         >
                                             <ShieldCheck size={14} style={{ color: "#16a34a" }} />
                                             <span>Akun Peserta Magang Aktif</span>
-                                        </div>
+                                        </div>}
+                                        {isPembimbing && (
+                                            <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", padding: "6px 14px", background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: "9999px", color: "#1d4ed8", fontSize: "12px", fontWeight: "750", marginBottom: "16px" }}>
+                                                <ShieldCheck size={14} />
+                                                <span>Akun Pembimbing</span>
+                                            </div>
+                                        )}
 
                                         <p style={{ margin: 0, fontSize: "11.5px", color: "#94a3b8", lineHeight: "1.4" }}>
                                             Klik ikon kamera di atas untuk mengganti foto profil. Format: JPG, PNG, atau WEBP (Maksimal 5 MB).
@@ -589,8 +608,14 @@ export default function EditProfil() {
                                             📌 Petunjuk Edit Profil
                                         </h4>
                                         <ul style={{ margin: 0, paddingLeft: "18px", fontSize: "12.5px", color: "#64748b", lineHeight: "1.6" }}>
-                                            <li>Nama dan foto akan otomatis tampil di kartu absensi, tugas, dan sertifikat laporan.</li>
-                                            <li>NPM/NIM digunakan sebagai identitas resmi presensi kehadiran magang.</li>
+                                            {isStaffProfile ? (
+                                                <li>Nama dan foto akan tampil sebagai identitas Anda di panel {isAdmin ? "admin" : "pembimbing"}.</li>
+                                            ) : (
+                                                <>
+                                                    <li>Nama dan foto akan otomatis tampil di kartu absensi, tugas, dan sertifikat laporan.</li>
+                                                    <li>NPM/NIM digunakan sebagai identitas resmi presensi kehadiran magang.</li>
+                                                </>
+                                            )}
                                             <li>Kosongkan kolom kata sandi jika tidak berniat mengganti password login.</li>
                                         </ul>
                                     </div>
@@ -610,7 +635,7 @@ export default function EditProfil() {
                                     >
                                         <h3 style={{ margin: "0 0 18px", fontSize: "16px", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center", gap: "8px" }}>
                                             <User size={18} style={{ color: "#4f46e5" }} />
-                                            <span>Informasi Pribadi & Kontak</span>
+                                            <span>{isAdmin ? "Informasi Admin" : isPembimbing ? "Informasi Pembimbing" : "Informasi Pribadi & Kontak"}</span>
                                         </h3>
 
                                         <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "16px" }}>
@@ -641,7 +666,7 @@ export default function EditProfil() {
                                             </div>
 
                                             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "14px" }}>
-                                                <div>
+                                                <div style={{ display: isStaffProfile ? "none" : undefined }}>
                                                     <label style={{ display: "block", fontSize: "12px", fontWeight: "750", color: "#475569", marginBottom: "6px" }}>
                                                         NPM / NIM
                                                     </label>
@@ -700,7 +725,7 @@ export default function EditProfil() {
                                                 </div>
                                             </div>
 
-                                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "14px" }}>
+                                            <div style={{ display: isAdmin ? "none" : "grid", gridTemplateColumns: isPembimbing ? "1fr" : "repeat(auto-fit, minmax(200px, 1fr))", gap: "14px" }}>
                                                 <div>
                                                     <label style={{ display: "block", fontSize: "12px", fontWeight: "750", color: "#475569", marginBottom: "6px" }}>
                                                         NOMOR WHATSAPP / TELEPON
@@ -724,7 +749,7 @@ export default function EditProfil() {
                                                     />
                                                 </div>
 
-                                                <div>
+                                                <div style={{ display: isPembimbing ? "none" : undefined }}>
                                                     <label style={{ display: "block", fontSize: "12px", fontWeight: "750", color: "#475569", marginBottom: "6px" }}>
                                                         PROGRAM STUDI / JURUSAN
                                                     </label>
@@ -748,7 +773,7 @@ export default function EditProfil() {
                                                 </div>
                                             </div>
 
-                                            <div>
+                                            <div style={{ display: isStaffProfile ? "none" : undefined }}>
                                                 <label style={{ display: "block", fontSize: "12px", fontWeight: "750", color: "#475569", marginBottom: "6px" }}>
                                                     ALAMAT DOMISILI / TEMPAT TINGGAL
                                                 </label>
@@ -797,46 +822,68 @@ export default function EditProfil() {
                                                 <label style={{ display: "block", fontSize: "12px", fontWeight: "750", color: "#475569", marginBottom: "6px" }}>
                                                     KATA SANDI BARU
                                                 </label>
-                                                <input
-                                                    type="password"
-                                                    name="password"
-                                                    value={formData.password}
-                                                    onChange={handleChange}
-                                                    placeholder="Minimal 6 karakter"
-                                                    style={{
-                                                        width: "100%",
-                                                        padding: "10px 14px",
-                                                        borderRadius: "10px",
-                                                        border: "1.5px solid #cbd5e1",
-                                                        fontSize: "13.5px",
-                                                        outline: "none",
-                                                        boxSizing: "border-box",
-                                                        fontFamily: "inherit",
-                                                    }}
-                                                />
+                                                <div style={{ position: "relative" }}>
+                                                    <input
+                                                        type={showPassword ? "text" : "password"}
+                                                        name="password"
+                                                        value={formData.password}
+                                                        onChange={handleChange}
+                                                        placeholder="Minimal 6 karakter"
+                                                        style={{
+                                                            width: "100%",
+                                                            padding: "10px 44px 10px 14px",
+                                                            borderRadius: "10px",
+                                                            border: "1.5px solid #cbd5e1",
+                                                            fontSize: "13.5px",
+                                                            outline: "none",
+                                                            boxSizing: "border-box",
+                                                            fontFamily: "inherit",
+                                                        }}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowPassword((visible) => !visible)}
+                                                        aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                                                        title={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                                                        style={{ position: "absolute", top: "50%", right: "10px", transform: "translateY(-50%)", border: 0, background: "transparent", color: "#64748b", padding: "4px", display: "inline-flex", alignItems: "center", cursor: "pointer" }}
+                                                    >
+                                                        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                                                    </button>
+                                                </div>
                                             </div>
 
                                             <div>
                                                 <label style={{ display: "block", fontSize: "12px", fontWeight: "750", color: "#475569", marginBottom: "6px" }}>
                                                     KONFIRMASI KATA SANDI
                                                 </label>
-                                                <input
-                                                    type="password"
-                                                    name="password_confirmation"
-                                                    value={formData.password_confirmation}
-                                                    onChange={handleChange}
-                                                    placeholder="Ulangi kata sandi baru"
-                                                    style={{
-                                                        width: "100%",
-                                                        padding: "10px 14px",
-                                                        borderRadius: "10px",
-                                                        border: "1.5px solid #cbd5e1",
-                                                        fontSize: "13.5px",
-                                                        outline: "none",
-                                                        boxSizing: "border-box",
-                                                        fontFamily: "inherit",
-                                                    }}
-                                                />
+                                                <div style={{ position: "relative" }}>
+                                                    <input
+                                                        type={showPasswordConfirmation ? "text" : "password"}
+                                                        name="password_confirmation"
+                                                        value={formData.password_confirmation}
+                                                        onChange={handleChange}
+                                                        placeholder="Ulangi kata sandi baru"
+                                                        style={{
+                                                            width: "100%",
+                                                            padding: "10px 44px 10px 14px",
+                                                            borderRadius: "10px",
+                                                            border: "1.5px solid #cbd5e1",
+                                                            fontSize: "13.5px",
+                                                            outline: "none",
+                                                            boxSizing: "border-box",
+                                                            fontFamily: "inherit",
+                                                        }}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowPasswordConfirmation((visible) => !visible)}
+                                                        aria-label={showPasswordConfirmation ? "Sembunyikan konfirmasi kata sandi" : "Tampilkan konfirmasi kata sandi"}
+                                                        title={showPasswordConfirmation ? "Sembunyikan konfirmasi kata sandi" : "Tampilkan konfirmasi kata sandi"}
+                                                        style={{ position: "absolute", top: "50%", right: "10px", transform: "translateY(-50%)", border: 0, background: "transparent", color: "#64748b", padding: "4px", display: "inline-flex", alignItems: "center", cursor: "pointer" }}
+                                                    >
+                                                        {showPasswordConfirmation ? <EyeOff size={18} /> : <Eye size={18} />}
+                                                    </button>
+                                                </div>
                                             </div>
                                         </div>
                                     </div>

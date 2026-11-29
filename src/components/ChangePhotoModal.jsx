@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { X, Camera, UploadCloud, CheckCircle2, AlertCircle, Trash2, Upload } from 'lucide-react';
 import api from '../services/api';
 import { API_BASE_URL } from '../config/api';
@@ -20,27 +20,52 @@ export default function ChangePhotoModal({ isOpen, onClose, currentPhoto, userNa
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [photoTargetSizeKb, setPhotoTargetSizeKb] = useState(null);
   const fileInputRef = useRef(null);
 
+  const closeModal = useCallback(() => {
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setErrorMessage('');
+    setSuccessMessage('');
+    setIsDragging(false);
+    setPhotoTargetSizeKb(null);
+    onClose();
+  }, [onClose]);
+
   useEffect(() => {
-    if (!isOpen) {
-      setSelectedFile(null);
-      setPreviewUrl(null);
-      setErrorMessage('');
-      setSuccessMessage('');
-      setIsDragging(false);
-    }
+    if (!isOpen) return undefined;
+
+    let cancelled = false;
+    api.get('/pengaturan-kompresi')
+      .then((response) => {
+        const target = response.data?.data?.photo_target_size_kb;
+        if (!Number.isInteger(target) || target < 50 || target > 1024) {
+          throw new Error('Batas kompresi foto dari server tidak valid.');
+        }
+        if (!cancelled) setPhotoTargetSizeKb(target);
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setPhotoTargetSizeKb(null);
+          setErrorMessage(error.response?.data?.message || error.message || 'Pengaturan kompresi foto gagal dimuat.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && isOpen && !isSubmitting) {
-        onClose();
+        closeModal();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
+  }, [isOpen, isSubmitting, closeModal]);
 
   if (!isOpen) return null;
 
@@ -54,16 +79,27 @@ export default function ChangePhotoModal({ isOpen, onClose, currentPhoto, userNa
       return;
     }
 
+    if (!photoTargetSizeKb) {
+      setErrorMessage('Pengaturan kompresi foto belum tersedia. Muat ulang halaman lalu coba lagi.');
+      return;
+    }
+
     try {
-      // Kompresi otomatis pas foto ke target <= 100 KB
-      const result = await compressImageToTarget(file, { targetSizeKb: 100, maxWidth: 600, maxHeight: 800 });
+      const result = await compressImageToTarget(file, {
+        targetSizeKb: photoTargetSizeKb,
+        maxWidth: 1200,
+        maxHeight: 1600,
+      });
+      if (result.file.size > photoTargetSizeKb * 1024) {
+        setErrorMessage(`Foto masih melebihi batas ${photoTargetSizeKb} KB. Silakan pilih foto lain.`);
+        return;
+      }
       setSelectedFile(result.file);
       const objectUrl = URL.createObjectURL(result.file);
       setPreviewUrl(objectUrl);
-    } catch {
-      setSelectedFile(file);
-      const objectUrl = URL.createObjectURL(file);
-      setPreviewUrl(objectUrl);
+    } catch (error) {
+      console.error('Gagal mengompresi foto profil:', error);
+      setErrorMessage('Foto gagal dikompresi. Silakan pilih file gambar lain.');
     }
   };
 
@@ -167,7 +203,7 @@ export default function ChangePhotoModal({ isOpen, onClose, currentPhoto, userNa
 
       setSuccessMessage('Foto profil berhasil diperbarui!');
       setTimeout(() => {
-        onClose();
+        closeModal();
       }, 700);
     } catch (err) {
       setErrorMessage(err.message || 'Gagal memperbarui foto profil. Silakan coba lagi.');
@@ -180,7 +216,7 @@ export default function ChangePhotoModal({ isOpen, onClose, currentPhoto, userNa
   const initial = String(userName || 'P').trim().charAt(0).toUpperCase();
 
   return (
-    <div className="modal-overlay report-module" onClick={onClose}>
+    <div className="modal-overlay report-module" onClick={closeModal}>
       <div className="modal-content" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div className="modal-header-info">
@@ -190,7 +226,7 @@ export default function ChangePhotoModal({ isOpen, onClose, currentPhoto, userNa
           <button 
             type="button" 
             className="modal-close-btn" 
-            onClick={onClose} 
+            onClick={closeModal}
             disabled={isSubmitting}
             aria-label="Tutup"
           >
@@ -349,7 +385,7 @@ export default function ChangePhotoModal({ isOpen, onClose, currentPhoto, userNa
             <button 
               type="button" 
               className="btn-secondary" 
-              onClick={onClose} 
+              onClick={closeModal}
               disabled={isSubmitting}
             >
               Batal

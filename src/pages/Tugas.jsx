@@ -167,7 +167,7 @@ function TopNavbar({ user, isConnected }) {
       <div className="topbar-left">
         <h2 className="topbar-title">Sistem Tugas Magang</h2>
         <span className="topbar-subtitle">
-          Magang Core &bull; Laravel 8.83.29 &bull; {isConnected ? 'REST API Terhubung' : 'REST API Standby (http://127.0.0.1:8000)'}
+          Magang Core &bull; Laravel 8.83.29 &bull; {isConnected ? 'REST API Terhubung' : 'REST API Standby'}
         </span>
       </div>
 
@@ -186,7 +186,7 @@ function TopNavbar({ user, isConnected }) {
           }
           title={
             isConnected
-              ? 'Terhubung ke Laravel API di http://127.0.0.1:8000/api'
+              ? 'Terhubung ke Laravel API'
               : 'Backend belum aktif. Jalankan "php artisan serve" di folder backend(laravel)'
           }
         >

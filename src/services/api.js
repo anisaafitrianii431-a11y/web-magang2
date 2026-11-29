@@ -1,26 +1,5 @@
-import axios from "axios";
 
-const api = axios.create({
-    baseURL: "/api",
-    headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-    },
-});
+export { default } from "../api";
 
-api.interceptors.request.use((config) => {
-    const token = localStorage.getItem("token");
-
-    if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
-    }
-
-    return config;
-});
-
-// Fungsi untuk data awal rekapitulasi (diperlukan oleh RekapitulasiPage)
-export const getInitialRekapitulasi = () => {
-    return [];
-};
-
-export default api;
+// Keep the existing helper contract while avoiding mock records in the API client.
+export const getInitialRekapitulasi = () => [];

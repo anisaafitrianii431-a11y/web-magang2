@@ -20,7 +20,7 @@ function WhatsAppButton() {
   const [companyName, setCompanyName] = useState('Portal Magang');
 
   useEffect(() => {
-    fetch(`${API_BASE_URL || 'http://127.0.0.1:8000/api'}/beranda/profil`, {
+    fetch(`${API_BASE_URL}/beranda/profil`, {
       headers: { 'Accept': 'application/json' }
     })
       .then(res => res.json())
