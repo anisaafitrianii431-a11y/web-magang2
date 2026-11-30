@@ -52,6 +52,7 @@ const createMarkerIcon = () => {
 
 export default function KelolaLokasi() {
     const [locations, setLocations] = useState([]);
+    const [pembimbings, setPembimbings] = useState([]);
     const [form, setForm] = useState(initialForm);
     const [editingId, setEditingId] = useState(null);
     const [error, setError] = useState("");
@@ -60,6 +61,8 @@ export default function KelolaLokasi() {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [geoLoading, setGeoLoading] = useState(false);
     const [togglingId, setTogglingId] = useState(null);
+    const [assigningLocationId, setAssigningLocationId] = useState(null);
+    const [isLoadingPembimbings, setIsLoadingPembimbings] = useState(true);
 
     // Pengaturan Kebijakan Absensi Daring & Zoom
     const [attendancePolicy, setAttendancePolicy] = useState({
@@ -115,6 +118,26 @@ export default function KelolaLokasi() {
     useEffect(() => {
         let isActive = true;
 
+        const fetchPembimbings = async () => {
+            try {
+                const response = await api.get("/admin/pembimbing");
+                if (isActive) {
+                    setPembimbings(response.data.data || []);
+                }
+            } catch (requestError) {
+                if (isActive) {
+                    setError(
+                        requestError.response?.data?.message
+                        || "Gagal memuat daftar pembimbing."
+                    );
+                }
+            } finally {
+                if (isActive) {
+                    setIsLoadingPembimbings(false);
+                }
+            }
+        };
+
         const fetchLocations = async () => {
             try {
                 const response = await api.get("/admin/lokasi");
@@ -151,6 +174,7 @@ export default function KelolaLokasi() {
         };
 
         void fetchLocations();
+        void fetchPembimbings();
         void fetchPolicy();
 
         return () => {
@@ -425,6 +449,35 @@ export default function KelolaLokasi() {
             setError(err.response?.data?.message || "Gagal mengubah status aktif lokasi.");
         } finally {
             setTogglingId(null);
+        }
+    };
+
+    const handleAssignPembimbing = async (locationId, pembimbingId) => {
+        setAssigningLocationId(locationId);
+        setError("");
+        setSuccess("");
+
+        try {
+            const response = await api.patch(`/admin/lokasi/${locationId}/pembimbing`, {
+                pembimbing_id: pembimbingId ? Number(pembimbingId) : null,
+            });
+            const updatedLocation = response.data.data;
+            setLocations((previous) => previous.map((location) => (
+                location.id === locationId ? { ...location, ...updatedLocation } : location
+            )));
+            setSuccess(response.data.message || "Pembimbing lokasi berhasil diperbarui.");
+        } catch (requestError) {
+            const validationErrors = requestError.response?.data?.errors;
+            const validationMessage = validationErrors
+                ? Object.values(validationErrors).flat().join(" ")
+                : null;
+            setError(
+                validationMessage
+                || requestError.response?.data?.message
+                || "Gagal menetapkan pembimbing untuk lokasi."
+            );
+        } finally {
+            setAssigningLocationId(null);
         }
     };
 
@@ -1237,7 +1290,28 @@ export default function KelolaLokasi() {
                                             </button>
                                         </td>
                                         <td style={{ padding: "16px 20px", textAlign: "right" }}>
-                                            <div style={{ display: "inline-flex", gap: "8px" }}>
+                                            <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                                                <select
+                                                    aria-label={`Pembimbing lokasi ${loc.nama_lokasi}`}
+                                                    value={loc.pembimbing_id || ""}
+                                                    onChange={(event) => handleAssignPembimbing(loc.id, event.target.value)}
+                                                    disabled={isLoadingPembimbings || assigningLocationId === loc.id}
+                                                    style={{
+                                                        ...inputStyle,
+                                                        width: "160px",
+                                                        padding: "6px 8px",
+                                                        fontSize: "12px",
+                                                    }}
+                                                >
+                                                    <option value="">
+                                                        {isLoadingPembimbings ? "Memuat..." : "Pilih Pembimbing"}
+                                                    </option>
+                                                    {pembimbings.map((pembimbing) => (
+                                                        <option key={pembimbing.id} value={pembimbing.id}>
+                                                            {pembimbing.name || pembimbing.nama}
+                                                        </option>
+                                                    ))}
+                                                </select>
                                                 <button
                                                     onClick={() => handleEdit(loc)}
                                                     style={{

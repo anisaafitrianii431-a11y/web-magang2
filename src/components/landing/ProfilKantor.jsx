@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { API_BASE_URL } from '../../config/api';
 import { Target, Compass, Mail, MapPin, Phone, Camera } from 'lucide-react';
 
 const getInstagramUrl = (value) => {
@@ -15,7 +16,7 @@ function ProfilKantor() {
   const [profil, setProfil] = useState(null);
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8000/api/beranda/profil', {
+    fetch(`${API_BASE_URL}/beranda/profil`, {
       headers: { 'Accept': 'application/json' }
     })
       .then(res => res.json())

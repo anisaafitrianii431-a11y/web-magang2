@@ -1,7 +1,5 @@
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
-import Sidebar from "../components/Sidebar";
-import Navbar from "../components/Navbar";
 import api from "../services/api";
 
 function KelolaAkunPeserta() {
@@ -131,89 +129,83 @@ function KelolaAkunPeserta() {
     }
 
     return (
-        <div className="layout">
-            <Sidebar />
-            <div className="content">
-                <Navbar />
-                <main className="main">
-                    {error && <div className="message error" role="alert" style={{ marginBottom: "16px" }}>{error}</div>}
-                    {success && <div className="message success" role="status" style={{ marginBottom: "16px" }}>{success}</div>}
+        <div>
+            {error && <div className="message error" role="alert" style={{ marginBottom: "16px" }}>{error}</div>}
+            {success && <div className="message success" role="status" style={{ marginBottom: "16px" }}>{success}</div>}
 
-                    <div className="table-card">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Nama akun</th>
-                                    <th>Email</th>
-                                    <th>NPM/NIM peserta</th>
-                                    <th>Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {loading ? (
-                                    <tr><td colSpan="4" className="empty">Memuat akun peserta...</td></tr>
-                                ) : visibleAccounts.length === 0 ? (
-                                    <tr><td colSpan="4" className="empty">Belum ada akun peserta.</td></tr>
-                                ) : visibleAccounts.map((account) => (
-                                    <tr key={account.id}>
-                                        <td>{account.name}</td>
-                                        <td>{account.email}</td>
-                                        <td>
-                                            {account.magang
-                                                ? `${account.magang.participant_code} - ${account.magang.participant_name}`
-                                                : "-"}
-                                        </td>
-                                        <td>
-                                            <div style={{ display: "flex", gap: "8px", minWidth: "260px" }}>
-                                                <select
-                                                    aria-label={`Pilih NPM untuk ${account.email}`}
-                                                    value={selectedParticipants[account.id] || ""}
-                                                    onChange={(event) => setSelectedParticipants((current) => ({
-                                                        ...current,
-                                                        [account.id]: event.target.value,
-                                                    }))}
-                                                    style={{
-                                                        flex: 1,
-                                                        minWidth: 0,
-                                                        padding: "8px",
-                                                        border: "1px solid #cbd5e1",
-                                                        borderRadius: "6px",
-                                                        background: "#fff",
-                                                        color: "#334155",
-                                                    }}
-                                                >
-                                                    <option value="">Pilih NPM aktif</option>
-                                                    {participants.map((participant) => (
-                                                        <option key={participant.id} value={participant.participant_code}>
-                                                            {participant.participant_code} - {participant.participant_name}
-                                                        </option>
-                                                    ))}
-                                                </select>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleLinkParticipant(account)}
-                                                    disabled={savingAccountId === account.id || participants.length === 0}
-                                                    style={{
-                                                        padding: "8px 12px",
-                                                        border: 0,
-                                                        borderRadius: "6px",
-                                                        background: "#4f46e5",
-                                                        color: "#fff",
-                                                        cursor: savingAccountId === account.id || participants.length === 0 ? "not-allowed" : "pointer",
-                                                        opacity: savingAccountId === account.id || participants.length === 0 ? 0.6 : 1,
-                                                        whiteSpace: "nowrap",
-                                                    }}
-                                                >
-                                                    {savingAccountId === account.id ? "Menyimpan..." : "Hubungkan"}
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </main>
+            <div className="table-card">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Nama akun</th>
+                            <th>Email</th>
+                            <th>NPM/NIM peserta</th>
+                            <th>Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {loading ? (
+                            <tr><td colSpan="4" className="empty">Memuat akun peserta...</td></tr>
+                        ) : visibleAccounts.length === 0 ? (
+                            <tr><td colSpan="4" className="empty">Belum ada akun peserta.</td></tr>
+                        ) : visibleAccounts.map((account) => (
+                            <tr key={account.id}>
+                                <td>{account.name}</td>
+                                <td>{account.email}</td>
+                                <td>
+                                    {account.magang
+                                        ? `${account.magang.participant_code} - ${account.magang.participant_name}`
+                                        : "-"}
+                                </td>
+                                <td>
+                                    <div style={{ display: "flex", gap: "8px", minWidth: "260px" }}>
+                                        <select
+                                            aria-label={`Pilih NPM untuk ${account.email}`}
+                                            value={selectedParticipants[account.id] || ""}
+                                            onChange={(event) => setSelectedParticipants((current) => ({
+                                                ...current,
+                                                [account.id]: event.target.value,
+                                            }))}
+                                            style={{
+                                                flex: 1,
+                                                minWidth: 0,
+                                                padding: "8px",
+                                                border: "1px solid #cbd5e1",
+                                                borderRadius: "6px",
+                                                background: "#fff",
+                                                color: "#334155",
+                                            }}
+                                        >
+                                            <option value="">Pilih NPM aktif</option>
+                                            {participants.map((participant) => (
+                                                <option key={participant.id} value={participant.participant_code}>
+                                                    {participant.participant_code} - {participant.participant_name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleLinkParticipant(account)}
+                                            disabled={savingAccountId === account.id || participants.length === 0}
+                                            style={{
+                                                padding: "8px 12px",
+                                                border: 0,
+                                                borderRadius: "6px",
+                                                background: "#4f46e5",
+                                                color: "#fff",
+                                                cursor: savingAccountId === account.id || participants.length === 0 ? "not-allowed" : "pointer",
+                                                opacity: savingAccountId === account.id || participants.length === 0 ? 0.6 : 1,
+                                                whiteSpace: "nowrap",
+                                            }}
+                                        >
+                                            {savingAccountId === account.id ? "Menyimpan..." : "Hubungkan"}
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
             </div>
         </div>
     );

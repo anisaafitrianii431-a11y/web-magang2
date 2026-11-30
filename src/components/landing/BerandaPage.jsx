@@ -1,26 +1,33 @@
 import React, { useEffect, useState } from 'react';
+import { API_BASE_URL } from '../../config/api';
 import ProfilKantor from './ProfilKantor';
 import AlumniList from './AlumniList';
 import AktivitasPage from './AktivitasPage';
-
+import ListKomentar from './ListKomentar';
+import FormKomentar from './FormKomentar';
 import { ArrowRight, LayoutDashboard } from 'lucide-react';
 
 function BerandaPage({ token, user, onOpenAuth, activeSection, setActiveSection, onSelectAktivitas, onGoToDashboard }) {
   const [berandaData, setBerandaData] = useState(null);
   const [loading, setLoading] = useState(true);
-
+  const [error, setError] = useState('');
+  const [refreshKomentar, setRefreshKomentar] = useState(0);
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8000/api/beranda', {
+    fetch(`${API_BASE_URL}/beranda`, {
       headers: { 'Accept': 'application/json' }
     })
-      .then(res => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error(`Server merespons dengan status ${res.status}.`);
+        return res.json();
+      })
       .then(resData => {
         setBerandaData(resData.data);
         setLoading(false);
       })
       .catch(err => {
         console.error('Error fetching beranda:', err);
+        setError('Sebagian informasi beranda belum dapat dimuat. Silakan muat ulang halaman atau coba lagi nanti.');
         setLoading(false);
       });
   }, []);
@@ -47,6 +54,7 @@ function BerandaPage({ token, user, onOpenAuth, activeSection, setActiveSection,
 
   return (
     <div className="beranda-page">
+      {error && <div className="landing-data-error" role="alert">{error}</div>}
       {/* Hero Section */}
       <section className="hero-section" id="hero-section">
         <div className="hero-badge">
@@ -119,7 +127,21 @@ function BerandaPage({ token, user, onOpenAuth, activeSection, setActiveSection,
       <AlumniList />
       <AktivitasPage onOpenAuth={onOpenAuth} onSelectAktivitas={onSelectAktivitas} />
       
-      {/* Section Ulasan & Rating dihapus sesuai permintaan */}
+      <div className="section-container" id="komentar-aplikasi">
+        <div className="section-header">
+          <div>
+            <span className="section-badge">Pengalaman & Feedback</span>
+            <h2 className="section-title">Ulasan & Kesan Peserta Magang</h2>
+          </div>
+        </div>
+        <div className="komentar-wrapper">
+          <FormKomentar
+            onCommentAdded={() => setRefreshKomentar(prev => prev + 1)}
+            onOpenAuth={onOpenAuth}
+          />
+          <ListKomentar refreshTrigger={refreshKomentar} />
+        </div>
+      </div>
     </div>
   );
 }

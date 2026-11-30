@@ -65,12 +65,12 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
 
     const menu = isAdmin
         ? [
+            { to: "/admin/dashboard", label: "Dashboard Admin", icon: LayoutDashboard },
             { to: "/admin/landing-page", label: "Landing Page", icon: Globe },
             { to: "/admin/pendaftaran", label: "Pendaftaran Magang", icon: Users },
             { to: "/admin/periode", label: "Kelola Periode", icon: CalendarRange },
             { to: "/admin/pembimbing", label: "Kelola Pembimbing", icon: UserCheck },
             { to: "/admin/lokasi", label: "Lokasi Absensi", icon: MapPin },
-            { to: "/admin/akun-peserta", label: "Kelola Akun Peserta", icon: Users },
             { to: "/riwayat", label: "Absensi Magang", icon: CalendarDays },
             { to: "/logbook", label: "Logbook Harian", icon: BookOpen },
             { to: "/tugas", label: "Tugas Magang", icon: CheckSquare },
@@ -154,7 +154,7 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
         <aside className="sidebar sidebar-container">
             {/* 1. BRAND LOGO & TITLE */}
             <Link
-                to={isAdmin ? "/riwayat" : isPembimbing ? "/pembimbing" : "/dashboard"}
+                to={isAdmin ? "/admin/dashboard" : isPembimbing ? "/pembimbing" : "/dashboard"}
                 className="sidebar-brand-box"
             >
                 <div className="sidebar-brand-logo-wrap">
@@ -216,7 +216,7 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
                         <Link
                             to="/profil"
                             className="sidebar-user-main"
-                            title="Buka & Edit Profil Peserta"
+                            title={`Buka & Edit Profil ${isAdmin ? "Admin" : isPembimbing ? "Pembimbing" : "Peserta"}`}
                         >
                             <div className="sidebar-avatar-small">
                                 {photoUrl && !photoError ? (

@@ -1,16 +1,3 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.js?url';
-
-// Inisialisasi worker URL untuk pdfjs-dist di lingkungan browser / Vite
-const setupPdfWorker = () => {
-  const lib = pdfjsLib.default || pdfjsLib;
-  const gw = lib.GlobalWorkerOptions || pdfjsLib.GlobalWorkerOptions;
-  if (gw && !gw.workerSrc) {
-    gw.workerSrc = pdfjsWorker;
-  }
-  return lib;
-};
-
 /**
  * Format bytes to human readable format (KB, MB)
  */
@@ -24,12 +11,12 @@ export function formatFileSize(bytes) {
 }
 
 /**
- * Kompres gambar (Pas Foto / Gambar scan) hingga mendekati target ukuran (~100 KB)
+ * Kompres gambar (Pas Foto / Gambar scan) hingga mendekati batas ukuran yang dipilih.
  * Menggunakan HTML5 Canvas dengan adaptive quality & dimension scaling
  */
 export async function compressImageToTarget(file, options = {}) {
   const {
-    targetSizeKb = 100, // Target ukuran maks 100 KB
+    targetSizeKb = 500,
     maxWidth = 800,
     maxHeight = 1000,
     outputType = 'image/jpeg'
@@ -65,7 +52,7 @@ export async function compressImageToTarget(file, options = {}) {
           ctx.fillRect(0, 0, width, height);
           ctx.drawImage(img, 0, 0, width, height);
 
-          // Binary search/iterasi kualitas untuk mendekati targetSizeKb (misal ~85-100 KB)
+          // Turunkan kualitas secukupnya untuk memenuhi batas ukuran yang dipilih.
           let minQuality = 0.2;
           let maxQuality = 0.92;
           let bestBlob = null;
@@ -76,7 +63,7 @@ export async function compressImageToTarget(file, options = {}) {
           if (blob && blob.size <= targetSizeBytes) {
             bestBlob = blob;
           } else {
-            // Jika melebihi 100 KB, iterasi turunkan kualitas
+            // Cari kualitas tertinggi yang masih mendekati batas ukuran.
             for (let i = 0; i < 5; i++) {
               const midQuality = (minQuality + maxQuality) / 2;
               blob = await testBlob(midQuality);
@@ -89,7 +76,7 @@ export async function compressImageToTarget(file, options = {}) {
               }
             }
 
-            // Jika masih di atas 100 KB setelah kualitas diturunkan, lakukan scaling dimensi
+            // Jika masih terlalu besar, kecilkan dimensi gambar.
             if (bestBlob && bestBlob.size > targetSizeBytes) {
               const scaleDownRatio = Math.sqrt(targetSizeBytes / bestBlob.size) * 0.95;
               const scaledW = Math.max(200, Math.round(width * scaleDownRatio));
@@ -137,15 +124,69 @@ export async function compressImageToTarget(file, options = {}) {
   });
 }
 
-/**
- * Optimasi & kompresi mendalam berkas PDF hingga mencapai target ukuran (<= 100 KB)
- * Menggunakan pdfjs-dist untuk render raster halaman dan pdf-lib untuk rekonstruksi PDF hemat memori
- */
-export async function optimizePdf(file, targetSizeKb = 100) {
-  const targetSizeBytes = targetSizeKb * 1024;
+async function renderPdfAtQuality(file, scale, quality, PDFDocument, pdfjsLib) {
+  const source = await pdfjsLib.getDocument({
+    data: new Uint8Array(await file.arrayBuffer())
+  }).promise;
+  const compressedDocument = await PDFDocument.create();
 
-  // 1. Jika ukuran file sejak awal sudah <= 100 KB, tidak perlu kompresi ulang
-  if (file.size <= targetSizeBytes) {
+  try {
+    for (let pageNumber = 1; pageNumber <= source.numPages; pageNumber++) {
+      const sourcePage = await source.getPage(pageNumber);
+      const pageSize = sourcePage.getViewport({ scale: 1 });
+      const renderScale = Math.min(scale, 2000 / Math.max(pageSize.width, pageSize.height));
+      const viewport = sourcePage.getViewport({ scale: renderScale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.ceil(viewport.width));
+      canvas.height = Math.max(1, Math.ceil(viewport.height));
+
+      const context = canvas.getContext('2d');
+      if (!context) {
+        throw new Error('Browser tidak dapat menyiapkan kanvas untuk kompresi PDF.');
+      }
+
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      await sourcePage.render({ canvasContext: context, viewport }).promise;
+
+      const imageBlob = await new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('Halaman PDF gagal dikompresi.'));
+        }, 'image/jpeg', quality);
+      });
+
+      const image = await compressedDocument.embedJpg(await imageBlob.arrayBuffer());
+      const page = compressedDocument.addPage([pageSize.width, pageSize.height]);
+      page.drawImage(image, {
+        x: 0,
+        y: 0,
+        width: pageSize.width,
+        height: pageSize.height
+      });
+
+      sourcePage.cleanup();
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+
+    const bytes = await compressedDocument.save({ useObjectStreams: true });
+    return new File([bytes], file.name, {
+      type: 'application/pdf',
+      lastModified: Date.now()
+    });
+  } finally {
+    await source.destroy();
+  }
+}
+
+/**
+ * Compress oversized PDFs by optimizing their structure first, then reducing
+ * rendered page resolution and JPEG quality only when needed.
+ */
+export async function optimizePdf(file, maxFileSizeKb = 5120) {
+  const maxSizeBytes = maxFileSizeKb * 1024;
+  if (file.size <= maxSizeBytes) {
     return {
       file,
       originalSize: file.size,
@@ -157,234 +198,56 @@ export async function optimizePdf(file, targetSizeKb = 100) {
     };
   }
 
-  // Simpan salinan asli buffer agar aman dan tidak pernah detached (0 byte)
-  const originalBuffer = await file.arrayBuffer();
-  // Copy terisolasi Uint8Array yang dijamin tidak akan terpengaruh transfer web worker
-  const workingBytes = new Uint8Array(originalBuffer.slice(0));
+  const [{ PDFDocument }, pdfjsLib, workerModule] = await Promise.all([
+    import('pdf-lib'),
+    import('pdfjs-dist/legacy/build/pdf'),
+    import('pdfjs-dist/legacy/build/pdf.worker.min.js?url')
+  ]);
+  pdfjsLib.GlobalWorkerOptions.workerSrc = workerModule.default;
 
-  try {
-    // Inisialisasi pdfjs-dist dengan worker yang sudah dibundle oleh Vite
-    const pdfLibInstance = setupPdfWorker();
+  const sourceBytes = new Uint8Array(await file.arrayBuffer());
+  const sourceDocument = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+  const optimizedBytes = await sourceDocument.save({ useObjectStreams: true });
+  let bestFile = optimizedBytes.byteLength < file.size
+    ? new File([optimizedBytes], file.name, { type: 'application/pdf', lastModified: Date.now() })
+    : file;
 
-    // Selalu kirim SALINAN data agar workingBytes tidak ter-detach
-    const taskData = new Uint8Array(workingBytes.slice(0));
-    const loadingTask = pdfLibInstance.getDocument({
-      data: taskData,
-      useSystemFonts: true,
-      isEvalSupported: false
-    });
-    const pdfDoc = await loadingTask.promise;
-    const numPages = pdfDoc.numPages;
+  if (bestFile.size > maxSizeBytes) {
+    let scale = 1.5;
+    let quality = 0.82;
 
-    if (!numPages || numPages < 1) {
-      throw new Error('Dokumen PDF tidak memiliki halaman yang valid.');
-    }
-
-    // Jika dokumen sangat tebal (> 120 halaman), alihkan ke optimasi stream agar browser tetap responsif.
-    if (numPages > 120) {
-      console.info(`Dokumen memiliki ${numPages} halaman (> 120 halaman). Menggunakan optimasi stream presisi.`);
-      throw new Error('DOKUMEN_TEBAL');
-    }
-
-    // Hitung alokasi ukuran per halaman agar total dokumen berada di bawah targetSizeKb
-    const overheadKb = Math.min(250, numPages * 3 + 15);
-    const totalImageBudgetKb = Math.max(30, targetSizeKb - overheadKb);
-    const perPageTargetKb = Math.max(12, Math.floor(totalImageBudgetKb / numPages));
-
-    const { PDFDocument } = await import('pdf-lib');
-    const newPdfDoc = await PDFDocument.create();
-
-    // Helper konversi canvas ke JPEG Uint8Array dengan isolated buffer
-    const canvasToJpegBytes = (cvs, quality) => {
-      return new Promise((resolve) => {
-        cvs.toBlob(async (blob) => {
-          if (blob) {
-            const buf = await blob.arrayBuffer();
-            resolve(new Uint8Array(buf));
-          } else {
-            // Fallback via toDataURL jika toBlob gagal
-            const dataUrl = cvs.toDataURL('image/jpeg', quality);
-            const base64 = dataUrl.split(',')[1];
-            const binStr = atob(base64);
-            const bytes = new Uint8Array(binStr.length);
-            for (let i = 0; i < binStr.length; i++) {
-              bytes[i] = binStr.charCodeAt(i);
-            }
-            resolve(bytes);
-          }
-        }, 'image/jpeg', quality);
-      });
-    };
-
-    for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-      const page = await pdfDoc.getPage(pageNum);
-
-      // Ambil ukuran dasar halaman dokumen (scale 1.0)
-      const baseViewport = page.getViewport({ scale: 1.0 });
-
-      // Pilih resolusi berdasarkan anggaran per halaman agar teks tetap tajam sekaligus memenuhi target ukuran
-      const targetMaxWidth = perPageTargetKb >= 120
-        ? 1150
-        : perPageTargetKb >= 40
-          ? 900
-          : (numPages === 1 ? 880 : (numPages <= 3 ? 760 : 640));
-      const targetMaxHeight = perPageTargetKb >= 120
-        ? 1620
-        : perPageTargetKb >= 40
-          ? 1280
-          : (numPages === 1 ? 1240 : (numPages <= 3 ? 1080 : 900));
-
-      let scale = Math.min(
-        targetMaxWidth / baseViewport.width,
-        targetMaxHeight / baseViewport.height,
-        1.5
-      );
-
-      const viewport = page.getViewport({ scale });
-
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(viewport.width);
-      canvas.height = Math.round(viewport.height);
-      const ctx = canvas.getContext('2d');
-
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      await page.render({ canvasContext: ctx, viewport }).promise;
-
-      // Iterasi kompresi JPEG halaman adaptif
-      let quality = perPageTargetKb >= 120 ? 0.78 : (perPageTargetKb >= 40 ? 0.70 : 0.65);
-      let pageBytes = await canvasToJpegBytes(canvas, quality);
-
-      const qualitySteps = perPageTargetKb >= 120
-        ? [0.62, 0.48, 0.36]
-        : [0.50, 0.38, 0.28];
-
-      for (const q of qualitySteps) {
-        if (pageBytes.byteLength <= perPageTargetKb * 1024) break;
-        quality = q;
-        pageBytes = await canvasToJpegBytes(canvas, quality);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const compressedFile = await renderPdfAtQuality(file, scale, quality, PDFDocument, pdfjsLib);
+      if (compressedFile.size < bestFile.size) bestFile = compressedFile;
+      if (compressedFile.size <= maxSizeBytes) {
+        bestFile = compressedFile;
+        break;
       }
 
-      // Jika masih melebihi jatah (misal dokumen full warna/scan bertekstur berat), scaling dimensi canvas
-      if (pageBytes.byteLength > perPageTargetKb * 1024 && canvas.width > 420) {
-        const downRatio = Math.max(0.6, Math.sqrt((perPageTargetKb * 1024) / pageBytes.byteLength) * 0.95);
-        const dw = Math.round(canvas.width * downRatio);
-        const dh = Math.round(canvas.height * downRatio);
-
-        const scaledCanvas = document.createElement('canvas');
-        scaledCanvas.width = dw;
-        scaledCanvas.height = dh;
-        const sCtx = scaledCanvas.getContext('2d');
-        sCtx.fillStyle = '#ffffff';
-        sCtx.fillRect(0, 0, dw, dh);
-        sCtx.drawImage(canvas, 0, 0, dw, dh);
-
-        pageBytes = await canvasToJpegBytes(scaledCanvas, 0.40);
-      }
-
-      // Embed JPEG ke PDF baru
-      const embeddedJpg = await newPdfDoc.embedJpg(pageBytes);
-      const pageWidth = (page.view && page.view[2]) || 595.28;
-      const pageHeight = (page.view && page.view[3]) || 841.89;
-      const newPage = newPdfDoc.addPage([pageWidth, pageHeight]);
-
-      newPage.drawImage(embeddedJpg, {
-        x: 0,
-        y: 0,
-        width: pageWidth,
-        height: pageHeight
-      });
-    }
-
-    const compressedPdfBytes = await newPdfDoc.save({ useObjectStreams: true });
-
-    // Validasi ketat hasil kompresi:
-    // 1. Harus memiliki isi (> 1000 bytes)
-    // 2. Tidak boleh 0 KB
-    // 3. Lebih kecil dari ukuran asli ATAU berhasil masuk ke target targetSizeBytes
-    let finalBytes;
-    if (compressedPdfBytes && compressedPdfBytes.byteLength > 1000) {
-      if (compressedPdfBytes.byteLength < file.size || compressedPdfBytes.byteLength <= targetSizeBytes) {
-        finalBytes = compressedPdfBytes;
-      } else {
-        finalBytes = workingBytes;
-      }
-    } else {
-      finalBytes = workingBytes;
-    }
-
-    let finalFile = new File([finalBytes], file.name, {
-      type: 'application/pdf',
-      lastModified: Date.now()
-    });
-
-    // Double safety check: jangan pernah kembalikan file kosong/0 byte
-    if (!finalFile || finalFile.size < 500) {
-      console.warn('Ukuran hasil kompresi tidak wajar, menggunakan berkas asli.');
-      finalFile = file;
-    }
-
-    return {
-      file: finalFile,
-      originalSize: file.size,
-      compressedSize: finalFile.size,
-      isUnderTarget: finalFile.size <= targetSizeBytes,
-      originalSizeFormatted: formatFileSize(file.size),
-      compressedSizeFormatted: formatFileSize(finalFile.size),
-      savedPercent: Math.max(0, Math.round((1 - finalFile.size / file.size) * 100))
-    };
-  } catch (err) {
-    if (err.message !== 'DOKUMEN_TEBAL') {
-      console.warn('Kompresi visual PDF dialihkan ke stream optimization:', err);
-    }
-    try {
-      const { PDFDocument } = await import('pdf-lib');
-      // Selalu gunakan salinan workingBytes agar tidak pernah 0 byte
-      const doc = await PDFDocument.load(workingBytes.slice(0), { ignoreEncryption: true });
-      const bytes = await doc.save({ useObjectStreams: true });
-      
-      const useCompressed = bytes && bytes.byteLength > 1000 && (bytes.byteLength < file.size || bytes.byteLength <= targetSizeBytes);
-      const finalBytes = useCompressed ? bytes : workingBytes;
-      
-      let finalFile = new File([finalBytes], file.name, {
-        type: 'application/pdf',
-        lastModified: Date.now()
-      });
-
-      if (!finalFile || finalFile.size < 500) {
-        finalFile = file;
-      }
-
-      return {
-        file: finalFile,
-        originalSize: file.size,
-        compressedSize: finalFile.size,
-        isUnderTarget: finalFile.size <= targetSizeBytes,
-        originalSizeFormatted: formatFileSize(file.size),
-        compressedSizeFormatted: formatFileSize(finalFile.size),
-        savedPercent: Math.max(0, Math.round((1 - finalFile.size / file.size) * 100))
-      };
-    } catch (fallbackErr) {
-      console.error('Semua metode kompresi gagal, mengembalikan file asli:', fallbackErr);
-      return {
-        file,
-        originalSize: file.size,
-        compressedSize: file.size,
-        isUnderTarget: file.size <= targetSizeBytes,
-        originalSizeFormatted: formatFileSize(file.size),
-        compressedSizeFormatted: formatFileSize(file.size),
-        savedPercent: 0
-      };
+      const ratio = Math.sqrt(maxSizeBytes / compressedFile.size) * 0.92;
+      const nextScale = Math.max(0.25, Math.min(scale * 0.88, scale * ratio));
+      const nextQuality = Math.max(0.35, quality - 0.06);
+      if (nextScale === scale && nextQuality === quality) break;
+      scale = nextScale;
+      quality = nextQuality;
     }
   }
+
+  return {
+    file: bestFile,
+    originalSize: file.size,
+    compressedSize: bestFile.size,
+    isUnderTarget: bestFile.size <= maxSizeBytes,
+    originalSizeFormatted: formatFileSize(file.size),
+    compressedSizeFormatted: formatFileSize(bestFile.size),
+    savedPercent: Math.max(0, Math.round((1 - bestFile.size / file.size) * 100))
+  };
 }
 
 /**
- * Konversi gambar scan surat pengantar menjadi file PDF A4 terkompresi (~100 KB)
+ * Konversi gambar scan surat pengantar menjadi PDF A4.
  */
-export async function convertScanImageToCompressedPdf(imageFile, targetSizeKb = 100) {
-  // Kompres gambarnya dulu ke ~80 KB
+export async function convertScanImageToCompressedPdf(imageFile, targetSizeKb = 500) {
   const imageCompression = await compressImageToTarget(imageFile, {
     targetSizeKb: Math.round(targetSizeKb * 0.8),
     maxWidth: 1200,
@@ -438,4 +301,160 @@ export async function convertScanImageToCompressedPdf(imageFile, targetSizeKb = 
     compressedSizeFormatted: formatFileSize(validFile.size),
     savedPercent: Math.max(0, Math.round((1 - validFile.size / imageFile.size) * 100))
   };
+}
+
+/**
+ * Kompresi gambar di dalam dokumen .docx (word/media/*) termasuk konversi PNG/WEBP besar ke JPEG
+ * sambil memperbarui referensi .rels & [Content_Types].xml agar tetap valid di Microsoft Word.
+ */
+export async function optimizeDocx(file, options = {}) {
+  const {
+    minImageKb = 40,
+    targetImageKb = 160,
+    maxWidth = 1200,
+    maxHeight = 1200
+  } = options;
+
+  try {
+    const { default: JSZip } = await import('jszip');
+    const buffer = await file.arrayBuffer();
+    const zip = await JSZip.loadAsync(buffer);
+
+    const mediaPaths = Object.keys(zip.files).filter((path) => {
+      const entry = zip.files[path];
+      return !entry.dir && /^word\/media\/.+\.(jpe?g|png|webp)$/i.test(path);
+    });
+
+    if (mediaPaths.length === 0) {
+      return {
+        file,
+        originalSize: file.size,
+        compressedSize: file.size,
+        isUnderTarget: true,
+        originalSizeFormatted: formatFileSize(file.size),
+        compressedSizeFormatted: formatFileSize(file.size),
+        savedPercent: 0
+      };
+    }
+
+    let modified = false;
+    const renamedMap = {}; // oldName -> newName (basename inside word/media/)
+
+    for (const path of mediaPaths) {
+      const origBytes = await zip.files[path].async('uint8array');
+      if (origBytes.byteLength < minImageKb * 1024) continue;
+
+      const ext = path.split('.').pop().toLowerCase();
+      const mime = ext === 'png' ? 'image/png' : (ext === 'webp' ? 'image/webp' : 'image/jpeg');
+      const oldBase = path.split('/').pop();
+      const imgFile = new File([origBytes], oldBase, { type: mime });
+
+      const compressed = await compressImageToTarget(imgFile, {
+        targetSizeKb: targetImageKb,
+        maxWidth,
+        maxHeight,
+        outputType: 'image/jpeg'
+      });
+
+      if (compressed?.file && compressed.file.size > 200 && compressed.file.size < origBytes.byteLength) {
+        const nextBytes = new Uint8Array(await compressed.file.arrayBuffer());
+        if (ext === 'jpg' || ext === 'jpeg') {
+          zip.file(path, nextBytes);
+          modified = true;
+        } else {
+          let newBase = oldBase.replace(/\.[^/.]+$/, '.jpg');
+          let newPath = `word/media/${newBase}`;
+          if (zip.files[newPath] && newPath !== path) {
+            newBase = oldBase.replace(/\.[^/.]+$/, '_cmp.jpg');
+            newPath = `word/media/${newBase}`;
+          }
+          zip.remove(path);
+          zip.file(newPath, nextBytes);
+          renamedMap[oldBase] = newBase;
+          modified = true;
+        }
+      }
+    }
+
+    if (!modified) {
+      return {
+        file,
+        originalSize: file.size,
+        compressedSize: file.size,
+        isUnderTarget: true,
+        originalSizeFormatted: formatFileSize(file.size),
+        compressedSizeFormatted: formatFileSize(file.size),
+        savedPercent: 0
+      };
+    }
+
+    // Perbarui referensi .rels dan [Content_Types].xml jika ada file PNG/WEBP yang dikonversi ke .jpg
+    const renamedEntries = Object.entries(renamedMap);
+    if (renamedEntries.length > 0) {
+      const relsPaths = Object.keys(zip.files).filter((p) => /^word\/_rels\/.*\.rels$/i.test(p));
+      for (const relPath of relsPaths) {
+        let relXml = await zip.files[relPath].async('string');
+        let relChanged = false;
+        for (const [oldBase, newBase] of renamedEntries) {
+          if (relXml.includes(`media/${oldBase}`)) {
+            relXml = relXml.split(`media/${oldBase}`).join(`media/${newBase}`);
+            relChanged = true;
+          }
+        }
+        if (relChanged) {
+          zip.file(relPath, relXml);
+        }
+      }
+
+      if (zip.files['[Content_Types].xml']) {
+        let ctXml = await zip.files['[Content_Types].xml'].async('string');
+        if (!/Extension=["']jpg["']/i.test(ctXml)) {
+          ctXml = ctXml.replace(
+            /<\/Types>/i,
+            '<Default Extension="jpg" ContentType="image/jpeg"/></Types>'
+          );
+        }
+        for (const [oldBase, newBase] of renamedEntries) {
+          if (ctXml.includes(`/word/media/${oldBase}`)) {
+            ctXml = ctXml.split(`/word/media/${oldBase}`).join(`/word/media/${newBase}`);
+          }
+        }
+        zip.file('[Content_Types].xml', ctXml);
+      }
+    }
+
+    const outBlob = await zip.generateAsync({
+      type: 'blob',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 }
+    });
+
+    const outFile = (outBlob && outBlob.size > 1000 && outBlob.size < file.size)
+      ? new File([outBlob], file.name, {
+          type: file.type || 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          lastModified: Date.now()
+        })
+      : file;
+
+    return {
+      file: outFile,
+      originalSize: file.size,
+      compressedSize: outFile.size,
+      isUnderTarget: outFile.size < file.size,
+      originalSizeFormatted: formatFileSize(file.size),
+      compressedSizeFormatted: formatFileSize(outFile.size),
+      savedPercent: Math.max(0, Math.round((1 - outFile.size / file.size) * 100))
+    };
+  } catch (err) {
+    console.warn('Kompresi DOCX gagal, menggunakan berkas asli:', err);
+    return {
+      file,
+      originalSize: file.size,
+      compressedSize: file.size,
+      isUnderTarget: true,
+      originalSizeFormatted: formatFileSize(file.size),
+      compressedSizeFormatted: formatFileSize(file.size),
+      savedPercent: 0
+    };
+  }
 }

@@ -1,30 +1,41 @@
 import React, { useEffect, useState } from 'react';
+import { API_BASE_URL } from '../../config/api';
 import { Users, Search, GraduationCap, Calendar, Quote, Building, MessageCircle, Heart } from 'lucide-react';
 
 function AlumniList() {
   const [alumni, setAlumni] = useState([]);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const loadAlumni = (query = '') => {
-    setLoading(true);
-    fetch('http://127.0.0.1:8000/api/beranda/alumni?search=' + encodeURIComponent(query), {
-      headers: { 'Accept': 'application/json' }
-    })
-      .then(res => res.json())
-      .then(resData => {
-        setAlumni(resData.data || []);
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error('Error loading alumni:', err);
-        setLoading(false);
-      });
-  };
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    loadAlumni();
-  }, []);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const response = await fetch(`${API_BASE_URL}/beranda/alumni?search=${encodeURIComponent(search)}`, {
+          headers: { 'Accept': 'application/json' },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`Server merespons dengan status ${response.status}.`);
+        const resData = await response.json();
+        setAlumni(Array.isArray(resData.data) ? resData.data : []);
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+        console.error('Error loading alumni:', err);
+        setAlumni([]);
+        setError('Daftar alumni belum dapat dimuat. Periksa koneksi lalu coba lagi.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [search]);
 
   const renderKesanPesan = (text) => {
     if (!text) return null;
@@ -94,7 +105,6 @@ function AlumniList() {
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                loadAlumni(e.target.value);
               }}
             />
             {search && (
@@ -103,7 +113,6 @@ function AlumniList() {
                 className="btn-clear"
                 onClick={() => {
                   setSearch('');
-                  loadAlumni('');
                 }}
               >
                 &times;
@@ -115,12 +124,14 @@ function AlumniList() {
 
       {loading && <p style={{ textAlign: 'center', color: '#94a3b8' }}>Memuat daftar alumni...</p>}
 
-      {!loading && alumni.length === 0 ? (
+      {error && <div className="landing-data-error" role="alert">{error}</div>}
+
+      {!loading && !error && alumni.length === 0 ? (
         <div className="shadow-card text-center" style={{ padding: '40px' }}>
           <Users size={40} style={{ color: '#94a3b8', marginBottom: '12px' }} />
           <p>Belum ada data alumni yang ditemukan.</p>
         </div>
-      ) : (
+      ) : !loading && !error ? (
         <div className="alumni-grid">
           {alumni.map(item => (
             <div key={item.id} className="alumni-card shadow-card">
@@ -153,7 +164,7 @@ function AlumniList() {
             </div>
           ))}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

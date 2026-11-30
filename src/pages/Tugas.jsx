@@ -26,6 +26,7 @@ import api from '../api';
 import Login from './Login';
 import Sidebar from '../components/Sidebar';
 import { normalizeRole } from '../utils/auth';
+import { compressImageToTarget, optimizeDocx, optimizePdf } from '../utils/fileCompressor';
 
 // Helper: Format deadline informasi lengkap (Hari, Tanggal, Jam WIB, dan status countdown)
 function formatDeadlineInfo(deadlineString) {
@@ -166,7 +167,7 @@ function TopNavbar({ user, isConnected }) {
       <div className="topbar-left">
         <h2 className="topbar-title">Sistem Tugas Magang</h2>
         <span className="topbar-subtitle">
-          Magang Core &bull; Laravel 8.83.29 &bull; {isConnected ? 'REST API Terhubung' : 'REST API Standby (http://127.0.0.1:8000)'}
+          Magang Core &bull; Laravel 8.83.29 &bull; {isConnected ? 'REST API Terhubung' : 'REST API Standby'}
         </span>
       </div>
 
@@ -185,7 +186,7 @@ function TopNavbar({ user, isConnected }) {
           }
           title={
             isConnected
-              ? 'Terhubung ke Laravel API di http://127.0.0.1:8000/api'
+              ? 'Terhubung ke Laravel API'
               : 'Backend belum aktif. Jalankan "php artisan serve" di folder backend(laravel)'
           }
         >
@@ -277,6 +278,59 @@ function Tugas() {
   const [uploadCatatan, setUploadCatatan] = useState('');
   const [uploading, setUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [compressingFile, setCompressingFile] = useState(false);
+  const [compressionNote, setCompressionNote] = useState('');
+  const [fileError, setFileError] = useState('');
+
+  const ALLOWED_SUBMISI_EXT = ['pdf', 'doc', 'docx', 'zip', 'rar', 'jpg', 'jpeg', 'png'];
+
+  const handleSelectSubmisiFile = async (selected) => {
+    if (!selected) {
+      setUploadFile(null);
+      setCompressionNote('');
+      setFileError('');
+      return;
+    }
+
+    const ext = String(selected.name || '').split('.').pop()?.toLowerCase() || '';
+    if (!ALLOWED_SUBMISI_EXT.includes(ext)) {
+      setUploadFile(null);
+      setCompressionNote('');
+      setFileError(`Format berkas ".${ext || '?'}" tidak didukung. Hanya diperbolehkan: PDF, DOCX, DOC, ZIP, RAR, JPG, PNG.`);
+      return;
+    }
+
+    setFileError('');
+    setCompressionNote('');
+    const isImage = selected.type.startsWith('image/');
+    const isPdf = selected.type === 'application/pdf' || ext === 'pdf';
+    const isDocx = ext === 'docx';
+
+    if (!isImage && !(isPdf && selected.size > 500 * 1024) && !(isDocx && selected.size > 500 * 1024)) {
+      setUploadFile(selected);
+      return;
+    }
+
+    setCompressingFile(true);
+    try {
+      const pdfTargetKb = Math.min(1200, Math.max(400, Math.round((selected.size / 1024) * 0.55)));
+      const result = isImage
+        ? await compressImageToTarget(selected, { targetSizeKb: 250, maxWidth: 1440, maxHeight: 1440 })
+        : isPdf
+          ? await optimizePdf(selected, pdfTargetKb)
+          : await optimizeDocx(selected);
+
+      const nextFile = result?.file && result.file.size < selected.size ? result.file : selected;
+      setUploadFile(nextFile);
+      if (nextFile.size < selected.size) {
+        setCompressionNote(`Dikompresi dari ${formatFileSize(selected.size)} (${result.savedPercent || Math.round((1 - nextFile.size / selected.size) * 100)}% lebih hemat)`);
+      }
+    } catch {
+      setUploadFile(selected);
+    } finally {
+      setCompressingFile(false);
+    }
+  };
 
   // Clear session
   const clearSession = useCallback(() => {
@@ -458,19 +512,38 @@ function Tugas() {
   };
 
   // USE CASE 5 (Admin & Pembimbing): Unduh File Submisi
-  const handleDownloadSubmisi = async (submisiId, namaPeserta) => {
+  const MIME_EXT_MAP = {
+    'application/pdf': 'pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+    'application/msword': 'doc',
+    'application/zip': 'zip',
+    'application/x-zip-compressed': 'zip',
+    'application/x-rar-compressed': 'rar',
+    'application/vnd.rar': 'rar',
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+  };
+
+  const handleDownloadSubmisi = async (submisiId, namaPeserta, filePath = '') => {
     try {
       const res = await api.get(`/submisi/${submisiId}/download`, { responseType: 'blob' });
+      const disposition = res.headers?.['content-disposition'] || '';
+      const dispMatch = /filename\*?=(?:UTF-8'')?"?([^";\n]+)"?/i.exec(disposition);
+      const dispExt = dispMatch?.[1]?.split('.').pop()?.toLowerCase();
+      const pathExt = String(filePath || '').split('.').pop()?.toLowerCase();
+      const mimeExt = MIME_EXT_MAP[String(res.data?.type || '').toLowerCase()];
+      const ext = (dispExt && dispExt !== disposition) ? dispExt : (pathExt || mimeExt || 'pdf');
+
       const url = window.URL.createObjectURL(res.data);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Tugas_${namaPeserta || 'Peserta'}.pdf`;
+      a.download = `Tugas_${namaPeserta || 'Peserta'}.${ext}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-    } catch {
-      alert('Mengunduh contoh berkas submisi peserta: Tugas_' + (namaPeserta || 'Peserta') + '.pdf');
+    } catch (err) {
+      alert(err?.response?.data?.message || 'Gagal mengunduh berkas submisi peserta.');
     }
   };
 
@@ -1577,7 +1650,7 @@ function Tugas() {
                             type="button"
                             className="btn-search"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', borderRadius: '8px', fontSize: '0.86rem', fontWeight: 600 }}
-                            onClick={() => handleDownloadSubmisi(mySub.id, user.name)}
+                            onClick={() => handleDownloadSubmisi(mySub.id, user.name, mySub.file_path)}
                           >
                             <Download size={15} />
                             Unduh Berkas Saya
@@ -1723,7 +1796,7 @@ function Tugas() {
                           {user?.role === 'pembimbing' && (
                             <button
                               className="action-btn"
-                              onClick={() => handleDownloadSubmisi(sub.id, sub.peserta?.name)}
+                              onClick={() => handleDownloadSubmisi(sub.id, sub.peserta?.name, sub.file_path)}
                               title="Unduh Berkas Peserta"
                             >
                               📥 Unduh Berkas
@@ -2114,8 +2187,9 @@ function Tugas() {
                         onDrop={(e) => {
                           e.preventDefault();
                           setIsDragging(false);
-                          if (e.dataTransfer.files?.[0]) {
-                            setUploadFile(e.dataTransfer.files[0]);
+                          const dropped = e.dataTransfer.files?.[0];
+                          if (dropped) {
+                            void handleSelectSubmisiFile(dropped);
                           }
                         }}
                         style={{
@@ -2132,7 +2206,11 @@ function Tugas() {
                         <input
                           type="file"
                           accept=".pdf,.doc,.docx,.zip,.rar,.jpg,.jpeg,.png"
-                          onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                          onChange={(e) => {
+                            const picked = e.target.files?.[0] || null;
+                            e.target.value = '';
+                            void handleSelectSubmisiFile(picked);
+                          }}
                           required={!isEdit}
                           style={{
                             opacity: 0,
@@ -2163,7 +2241,10 @@ function Tugas() {
                           Klik untuk memilih berkas atau seret ke sini
                         </div>
                         <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b' }}>
-                          Format didukung: <strong>PDF, DOCX, DOC, ZIP, RAR, JPG, PNG</strong> (Maksimal 5 MB)
+                          Format didukung: <strong>PDF, DOCX, DOC, ZIP, RAR, JPG, PNG</strong>
+                          <span style={{ display: 'block', marginTop: '3px', fontSize: '0.76rem', color: '#94a3b8' }}>
+                            (PDF, DOCX &amp; Gambar otomatis dikompresi agar ukuran lebih hemat)
+                          </span>
                         </p>
                       </div>
                     ) : (
@@ -2209,8 +2290,9 @@ function Tugas() {
                             >
                               {uploadFile.name}
                             </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.78rem', color: '#166534', marginTop: '2px' }}>
-                              <span>{formatFileSize(uploadFile.size)}</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '0.78rem', color: '#166534', marginTop: '2px' }}>
+                              <span>{compressingFile ? 'Mengompresi berkas...' : formatFileSize(uploadFile.size)}</span>
+                              {compressionNote && <span>• {compressionNote}</span>}
                               <span>•</span>
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', fontWeight: 600 }}>
                                 <CheckCircle2 size={12} color="#16a34a" /> Siap diunggah
@@ -2221,7 +2303,11 @@ function Tugas() {
 
                         <button
                           type="button"
-                          onClick={() => setUploadFile(null)}
+                          onClick={() => {
+                            setUploadFile(null);
+                            setCompressionNote('');
+                            setFileError('');
+                          }}
                           style={{
                             background: '#ffffff',
                             border: '1px solid #bbf7d0',
@@ -2239,6 +2325,27 @@ function Tugas() {
                         >
                           Ganti Berkas
                         </button>
+                      </div>
+                    )}
+                    {fileError && (
+                      <div
+                        role="alert"
+                        style={{
+                          marginTop: '10px',
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          background: '#fef2f2',
+                          border: '1px solid #fecaca',
+                          color: '#b91c1c',
+                          fontSize: '0.82rem',
+                          fontWeight: 600,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px'
+                        }}
+                      >
+                        <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                        <span>{fileError}</span>
                       </div>
                     )}
                   </div>
@@ -2315,7 +2422,7 @@ function Tugas() {
                   <button
                     type="submit"
                     className="btn-save-primary"
-                    disabled={uploading}
+                    disabled={uploading || compressingFile || Boolean(fileError)}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -2325,7 +2432,8 @@ function Tugas() {
                       fontSize: '0.88rem',
                       fontWeight: 700,
                       boxShadow: '0 4px 12px rgba(79, 70, 229, 0.25)',
-                      cursor: uploading ? 'not-allowed' : 'pointer'
+                      cursor: (uploading || compressingFile || Boolean(fileError)) ? 'not-allowed' : 'pointer',
+                      opacity: (uploading || compressingFile || Boolean(fileError)) ? 0.65 : 1
                     }}
                   >
                     {uploading ? (

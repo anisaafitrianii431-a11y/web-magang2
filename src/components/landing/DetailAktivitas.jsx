@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Calendar,
   MapPin,
@@ -8,28 +8,23 @@ import {
   Clock,
   Tag,
   Video,
-  Image as ImageIcon,
-  PlayCircle,
   ChevronLeft,
   ChevronRight,
-  Lock,
-  LogIn,
   Send,
   CheckCircle2
 } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
 import { getStoredUser } from '../../utils/auth';
+import { getYouTubeVideoId } from '../../utils/youtube';
+import YoutubeActivityPlayer from './YoutubeActivityPlayer';
 
-function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
+function DetailAktivitas({ id = 1, onBack, user, token }) {
   const [currentId, setCurrentId] = useState(id);
   const [data, setData] = useState(null);
-  const [currentMediaIndex, setCurrentMediaIndex] = useState(0);
   const [allActivities, setAllActivities] = useState([]);
 
   const activeToken = token || localStorage.getItem('token');
   const activeUser = user || getStoredUser();
-  const isAuthenticated = Boolean(activeToken);
-
   const getInitialEmail = () => {
     if (user?.email) return user.email;
     const stored = getStoredUser();
@@ -46,20 +41,10 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
   const [successMsg, setSuccessMsg] = useState('');
   const [imgFailed, setImgFailed] = useState(false);
 
-  useEffect(() => {
-    if (user?.email) {
-      setEmail(user.email);
-    } else {
-      const stored = getStoredUser();
-      if (stored?.email) {
-        setEmail(stored.email);
-      }
-    }
-  }, [user]);
-
-  useEffect(() => {
-    setCurrentId(id);
-  }, [id]);
+  const navigateToActivity = (activityId) => {
+    setLoading(true);
+    setCurrentId(activityId);
+  };
 
   useEffect(() => {
     fetch(`${API_BASE_URL}/aktivitas`, {
@@ -89,7 +74,6 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
 
   useEffect(() => {
     let isCurrent = true;
-    setLoading(true);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     fetchDetail()
       .then((activity) => {
@@ -97,7 +81,6 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
           setData(activity);
           setError('');
           setImgFailed(false);
-          setCurrentMediaIndex(0);
         }
       })
       .catch((err) => {
@@ -112,43 +95,21 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
     };
   }, [fetchDetail]);
 
-  const getImageUrl = (foto) => {
-    if (!foto) return null;
-    if (foto.startsWith('http://') || foto.startsWith('https://')) return foto;
+  const getMediaUrl = (media) => {
+    if (!media) return null;
+    if (/^https?:\/\//i.test(media)) return media;
     const baseUrl = API_BASE_URL.replace(/\/api\/?$/, '');
-    if (foto.startsWith('/')) return `${baseUrl}${foto}`;
-    return `${baseUrl}/${foto}`;
-  };
-
-  const getVideoUrl = (video) => {
-    if (!video) return null;
-    if (video.startsWith('http://') || video.startsWith('https://')) return video;
-    const baseUrl = API_BASE_URL.replace(/\/api\/?$/, '');
-    if (video.startsWith('/')) return `${baseUrl}${video}`;
-    return `${baseUrl}/${video}`;
-  };
-
-  const getYouTubeEmbedUrl = (url) => {
-    if (!url) return null;
-    const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
-    const match = String(url).match(regExp);
-    return (match && match[2].length === 11)
-      ? `https://www.youtube.com/embed/${match[2]}?rel=0`
-      : null;
-  };
-
-  const extractYouTubeFromText = (text) => {
-    if (!text) return null;
-    const match = String(text).match(/https?:\/\/(www\.)?(youtube\.com\/watch\?v=|youtu\.be\/)[\w-]+/i);
-    return match ? match[0] : null;
+    if (media.startsWith('/')) return `${baseUrl}${media}`;
+    return `${baseUrl}/${media}`;
   };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');
     setSuccessMsg('');
+    const senderEmail = activeUser?.email || email;
 
-    if (!email.trim()) {
+    if (!senderEmail.trim()) {
       setError('Email pengirim wajib diisi.');
       return;
     }
@@ -172,7 +133,7 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
             ...(tokenToSend ? { Authorization: `Bearer ${tokenToSend}` } : {})
           },
           body: JSON.stringify({
-            email: email.trim(),
+            email: senderEmail.trim(),
             komentar: komentar.trim(),
           }),
         }
@@ -186,7 +147,7 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
         throw new Error(validationError || 'Komentar gagal dikirim.');
       }
 
-      localStorage.setItem('aktivitas_comment_email', email.trim());
+      localStorage.setItem('aktivitas_comment_email', senderEmail.trim());
       setKomentar('');
       setReplyTo(null);
       setSuccessMsg('Komentar Anda berhasil dikirim!');
@@ -282,35 +243,12 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
 
   if (!data) return null;
 
-  const imgUrl = getImageUrl(data.foto);
-  const rawVideo = data.video || data.video_url || extractYouTubeFromText(data.deskripsi);
-  const youtubeUrl = getYouTubeEmbedUrl(rawVideo);
-  const directVideoUrl = rawVideo && !youtubeUrl ? getVideoUrl(rawVideo) : null;
-  const hasVideo = Boolean(youtubeUrl || directVideoUrl);
+  const imgUrl = getMediaUrl(data.foto_url || data.foto);
+  const rawVideoUrl = String(data.video || data.video_url || '').trim();
+  const videoUrl = getMediaUrl(rawVideoUrl);
+  const youtubeVideo = Boolean(getYouTubeVideoId(rawVideoUrl));
   const hasPhoto = Boolean(imgUrl && !imgFailed);
   const comments = data.komentar || [];
-
-  const mediaList = [];
-  if (hasPhoto) {
-    mediaList.push({
-      type: 'photo',
-      url: imgUrl,
-      title: 'Foto Dokumentasi Kegiatan',
-      badge: 'Foto Dokumentasi'
-    });
-  }
-  if (hasVideo) {
-    mediaList.push({
-      type: 'video',
-      url: directVideoUrl,
-      youtubeUrl: youtubeUrl,
-      title: 'Video Kegiatan Magang',
-      badge: 'Video Kegiatan'
-    });
-  }
-
-  const safeMediaIndex = Math.min(currentMediaIndex, Math.max(0, mediaList.length - 1));
-  const activeMedia = mediaList[safeMediaIndex] || null;
 
   const currentIdx = allActivities.findIndex((a) => String(a.id) === String(currentId));
   const prevActivity = currentIdx > 0 ? allActivities[currentIdx - 1] : null;
@@ -334,8 +272,7 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
               disabled={!prevActivity}
               onClick={() => {
                 if (prevActivity) {
-                  setCurrentId(prevActivity.id);
-                  setCurrentMediaIndex(0);
+                  navigateToActivity(prevActivity.id);
                 }
               }}
               style={{
@@ -367,8 +304,7 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
               disabled={!nextActivity}
               onClick={() => {
                 if (nextActivity) {
-                  setCurrentId(nextActivity.id);
-                  setCurrentMediaIndex(0);
+                  navigateToActivity(nextActivity.id);
                 }
               }}
               style={{
@@ -394,335 +330,49 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
         )}
       </div>
 
-      {/* Hero Media Container with Arrow Buttons */}
-      {mediaList.length > 0 && (
-        <div style={{ width: '100%', marginBottom: '10px' }}>
-          <div
-            style={{
-              position: 'relative',
-              width: '100%',
-              borderRadius: '20px',
-              overflow: 'hidden',
-              background: '#090d16',
-              boxShadow: '0 12px 36px -4px rgba(15, 23, 42, 0.25)',
-              border: '1px solid rgba(255, 255, 255, 0.08)'
-            }}
-          >
-            {/* Active Media Display */}
-            <div
-              style={{
-                minHeight: '380px',
-                maxHeight: '520px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: '#0b0f19',
-                position: 'relative'
-              }}
-            >
-              {activeMedia?.type === 'photo' ? (
-                <div
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    maxHeight: '500px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    padding: '12px'
-                  }}
-                >
-                  <img
-                    src={activeMedia.url}
-                    alt={data.judul}
-                    onError={() => setImgFailed(true)}
-                    style={{
-                      maxWidth: '100%',
-                      maxHeight: '480px',
-                      width: 'auto',
-                      height: 'auto',
-                      objectFit: 'contain',
-                      borderRadius: '12px',
-                      boxShadow: '0 4px 20px rgba(0,0,0,0.4)',
-                      transition: 'opacity 0.25s ease'
-                    }}
-                  />
-                </div>
-              ) : activeMedia?.type === 'video' ? (
-                <div style={{ width: '100%', height: '100%' }}>
-                  {activeMedia.youtubeUrl ? (
-                    <div style={{ position: 'relative', paddingBottom: '56.25%', height: 0 }}>
-                      <iframe
-                        src={activeMedia.youtubeUrl}
-                        title={`Video Kegiatan: ${data.judul}`}
-                        style={{
-                          position: 'absolute',
-                          top: 0,
-                          left: 0,
-                          width: '100%',
-                          height: '100%',
-                          border: 0,
-                          borderRadius: '16px'
-                        }}
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                      />
-                    </div>
-                  ) : (
-                    <video
-                      controls
-                      src={activeMedia.url}
-                      poster={hasPhoto ? imgUrl : undefined}
-                      preload="metadata"
-                      style={{
-                        width: '100%',
-                        maxHeight: '520px',
-                        display: 'block',
-                        background: '#000000'
-                      }}
-                    >
-                      Peramban Anda tidak mendukung pemutar video HTML5.
-                    </video>
-                  )}
-                </div>
-              ) : null}
-            </div>
-
-            {/* Tombol Panah Kiri (Previous Media) */}
-            {mediaList.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setCurrentMediaIndex((prev) => (prev - 1 + mediaList.length) % mediaList.length)}
-                aria-label="Lihat media sebelumnya"
-                title="Lihat foto atau video sebelumnya"
-                style={{
-                  position: 'absolute',
-                  left: '16px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  width: '48px',
-                  height: '48px',
-                  borderRadius: '50%',
-                  background: 'rgba(15, 23, 42, 0.8)',
-                  backdropFilter: 'blur(8px)',
-                  border: '1px solid rgba(255, 255, 255, 0.3)',
-                  color: '#ffffff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  boxShadow: '0 4px 18px rgba(0, 0, 0, 0.45)',
-                  zIndex: 20,
-                  transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = '#4f46e5';
-                  e.currentTarget.style.transform = 'translateY(-50%) scale(1.12)';
-                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.6)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = 'rgba(15, 23, 42, 0.8)';
-                  e.currentTarget.style.transform = 'translateY(-50%) scale(1)';
-                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-                }}
-              >
-                <ChevronLeft size={28} />
-              </button>
-            )}
-
-            {/* Tombol Panah Kanan (Next Media) */}
-            {mediaList.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setCurrentMediaIndex((prev) => (prev + 1) % mediaList.length)}
-                aria-label="Lihat media berikutnya"
-                title="Lihat foto atau video berikutnya"
-                style={{
-                  position: 'absolute',
-                  right: '16px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  width: '48px',
-                  height: '48px',
-                  borderRadius: '50%',
-                  background: 'rgba(15, 23, 42, 0.8)',
-                  backdropFilter: 'blur(8px)',
-                  border: '1px solid rgba(255, 255, 255, 0.3)',
-                  color: '#ffffff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  boxShadow: '0 4px 18px rgba(0, 0, 0, 0.45)',
-                  zIndex: 20,
-                  transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = '#4f46e5';
-                  e.currentTarget.style.transform = 'translateY(-50%) scale(1.12)';
-                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.6)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = 'rgba(15, 23, 42, 0.8)';
-                  e.currentTarget.style.transform = 'translateY(-50%) scale(1)';
-                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-                }}
-              >
-                <ChevronRight size={28} />
-              </button>
-            )}
-
-            {/* Badge Info Media Aktif di Pojok Kiri Atas */}
-            <div
-              style={{
-                position: 'absolute',
-                top: '16px',
-                left: '16px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                zIndex: 20
-              }}
-            >
-              <span
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  background: 'rgba(15, 23, 42, 0.85)',
-                  backdropFilter: 'blur(8px)',
-                  color: '#ffffff',
-                  padding: '6px 14px',
-                  borderRadius: '20px',
-                  fontSize: '0.82rem',
-                  fontWeight: '700',
-                  boxShadow: '0 2px 10px rgba(0, 0, 0, 0.3)',
-                  border: '1px solid rgba(255, 255, 255, 0.15)'
-                }}
-              >
-                {activeMedia?.type === 'photo' ? (
-                  <>
-                    <ImageIcon size={14} style={{ color: '#38bdf8' }} />
-                    <span>Foto Dokumentasi</span>
-                  </>
-                ) : (
-                  <>
-                    <Video size={14} style={{ color: '#a78bfa' }} />
-                    <span>Video Kegiatan</span>
-                  </>
-                )}
-                {mediaList.length > 1 && (
-                  <span style={{ color: '#94a3b8', fontSize: '0.78rem', marginLeft: '4px' }}>
-                    ({safeMediaIndex + 1}/{mediaList.length})
-                  </span>
-                )}
-              </span>
-            </div>
-
-            {/* Indikator Tombol di Bawah Media */}
-            {mediaList.length > 1 && (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: '16px',
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  background: 'rgba(15, 23, 42, 0.85)',
-                  backdropFilter: 'blur(8px)',
-                  padding: '5px 12px',
-                  borderRadius: '24px',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  zIndex: 20
-                }}
-              >
-                {mediaList.map((m, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setCurrentMediaIndex(idx)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      background: safeMediaIndex === idx ? '#4f46e5' : 'transparent',
-                      color: safeMediaIndex === idx ? '#ffffff' : '#94a3b8',
-                      border: 'none',
-                      padding: '5px 12px',
-                      borderRadius: '16px',
-                      fontSize: '0.76rem',
-                      fontWeight: safeMediaIndex === idx ? '700' : '500',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease'
-                    }}
-                    title={`Lihat ${m.badge}`}
-                  >
-                    {m.type === 'photo' ? <ImageIcon size={12} /> : <Video size={12} />}
-                    <span>{m.badge}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Mini Thumbnail Strip Switcher */}
-          {mediaList.length > 1 && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '12px',
-                marginTop: '12px',
-                padding: '6px 4px'
-              }}
-            >
-              <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: '600' }}>
-                Pilihan Media:
-              </span>
-              {mediaList.map((m, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setCurrentMediaIndex(idx)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '8px 14px',
-                    borderRadius: '12px',
-                    border: safeMediaIndex === idx ? '2px solid #4f46e5' : '1px solid #e2e8f0',
-                    background: safeMediaIndex === idx ? '#eef2ff' : '#ffffff',
-                    color: safeMediaIndex === idx ? '#4338ca' : '#475569',
-                    fontSize: '0.82rem',
-                    fontWeight: '700',
-                    cursor: 'pointer',
-                    boxShadow: safeMediaIndex === idx ? '0 2px 8px rgba(79, 70, 229, 0.2)' : 'none',
-                    transition: 'all 0.15s ease'
-                  }}
-                >
-                  {m.type === 'photo' ? (
-                    <ImageIcon size={15} style={{ color: safeMediaIndex === idx ? '#4f46e5' : '#64748b' }} />
-                  ) : (
-                    <Video size={15} style={{ color: safeMediaIndex === idx ? '#4f46e5' : '#64748b' }} />
-                  )}
-                  <span>{m.badge}</span>
-                  {safeMediaIndex === idx && (
-                    <span style={{
-                      width: '6px',
-                      height: '6px',
-                      borderRadius: '50%',
-                      background: '#4f46e5',
-                      display: 'inline-block'
-                    }}></span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
+      {hasPhoto && (
+        <div style={{
+          width: '100%',
+          maxHeight: '520px',
+          marginBottom: '18px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          borderRadius: '20px',
+          background: '#0b0f19',
+        }}>
+          <img
+            src={imgUrl}
+            alt={data.judul}
+            onError={() => setImgFailed(true)}
+            style={{ maxWidth: '100%', maxHeight: '520px', objectFit: 'contain' }}
+          />
         </div>
+      )}
+
+      {videoUrl && (
+        <section className="detail-description-section">
+          <h3><Video size={20} /> Dokumentasi Video</h3>
+          {youtubeVideo ? (
+            <YoutubeActivityPlayer url={rawVideoUrl} title={data.judul} className="detail-youtube-player" />
+          ) : (
+            <video
+              src={videoUrl}
+              aria-label={`Video dokumentasi ${data.judul}`}
+              controls
+              preload="metadata"
+              playsInline
+              style={{
+                display: 'block',
+                width: '100%',
+                maxHeight: '520px',
+                borderRadius: '16px',
+                background: '#0b0f19',
+              }}
+            />
+          )}
+        </section>
       )}
 
       <div className="detail-title-section">
@@ -751,61 +401,6 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
           )}
         </div>
 
-        {/* Indikator Dokumentasi Lengkap jika terdapat Foto & Video */}
-        {hasPhoto && hasVideo && (
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            padding: '10px 16px',
-            background: '#f8fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: '12px',
-            fontSize: '0.85rem',
-            color: '#475569',
-            width: 'fit-content',
-            flexWrap: 'wrap'
-          }}>
-            <span style={{ fontWeight: 700, color: '#1e293b' }}>Dokumentasi Tersedia:</span>
-            <button
-              type="button"
-              onClick={() => setCurrentMediaIndex(0)}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                padding: 0,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                color: safeMediaIndex === 0 ? '#4f46e5' : '#0284c7',
-                fontWeight: 700,
-                textDecoration: 'underline'
-              }}
-            >
-              <ImageIcon size={14} /> 1 Foto Dokumentasi
-            </button>
-            <span style={{ color: '#cbd5e1' }}>•</span>
-            <button
-              type="button"
-              onClick={() => setCurrentMediaIndex(1)}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                padding: 0,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                color: safeMediaIndex === 1 ? '#4f46e5' : '#6366f1',
-                fontWeight: 700,
-                textDecoration: 'underline'
-              }}
-            >
-              <Video size={14} /> 1 Video Kegiatan
-            </button>
-          </div>
-        )}
       </div>
 
       <div className="detail-description-section">
@@ -833,9 +428,8 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
               <button
                 type="button"
                 onClick={() => {
-                  setCurrentId(prevActivity.id);
-                  setCurrentMediaIndex(0);
-                }}
+                  navigateToActivity(prevActivity.id);
+                 }}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -891,9 +485,8 @@ function DetailAktivitas({ id = 1, onBack, user, token, onOpenAuth }) {
               <button
                 type="button"
                 onClick={() => {
-                  setCurrentId(nextActivity.id);
-                  setCurrentMediaIndex(0);
-                }}
+                  navigateToActivity(nextActivity.id);
+                 }}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',

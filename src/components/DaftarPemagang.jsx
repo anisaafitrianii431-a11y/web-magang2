@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../services/api';
-import { CalendarDays, MessageCircle, Pencil, Trash2 } from 'lucide-react';
+import { CalendarDays, Eye, Paperclip, Pencil, Trash2 } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import PengaturanKompresi from '../pages/admin/PengaturanKompresi';
 
@@ -11,6 +11,8 @@ export default function DaftarPemagang() {
   const [listPembimbing, setListPembimbing] = useState([]);
   const [confirmDelete, setConfirmDelete] = useState(null); // item yg akan dihapus
   const [deleting, setDeleting] = useState(false);
+  const [savingChanges, setSavingChanges] = useState(false);
+  const [previewingLetter, setPreviewingLetter] = useState(false);
   const [acceptanceNotice, setAcceptanceNotice] = useState(null);
 
   const fetchData = async () => {
@@ -61,9 +63,35 @@ export default function DaftarPemagang() {
 
   const [editingId, setEditingId] = useState(null);
 
+  const handlePreviewReplyLetter = async () => {
+    const file = formData.file_surat_balasan;
+    const previewWindow = window.open('about:blank', '_blank');
+    if (!previewWindow) {
+      alert('Pratinjau diblokir browser. Izinkan pop-up untuk melihat PDF.');
+      return;
+    }
+
+    setPreviewingLetter(true);
+    try {
+      const pdfBlob = file instanceof File
+        ? file
+        : (await api.get(`/pendaftaran/${editingId}/surat-balasan/preview`, { responseType: 'blob' })).data;
+      const url = URL.createObjectURL(new Blob([pdfBlob], { type: 'application/pdf' }));
+      previewWindow.opener = null;
+      previewWindow.location.href = url;
+      window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+      previewWindow.close();
+      alert(error.response?.data?.message || 'Pratinjau surat gagal dibuka. Silakan coba lagi.');
+    } finally {
+      setPreviewingLetter(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (editingId === null) return;
+    setSavingChanges(true);
 
     const payload = new FormData();
     payload.append('status', formData.status);
@@ -77,10 +105,6 @@ export default function DaftarPemagang() {
       payload.append('file_surat_balasan', formData.file_surat_balasan);
     }
 
-    const whatsappWindow = formData.status === 'Pemagang Aktif'
-      ? window.open('about:blank', '_blank')
-      : null;
-
     try {
       const { data: result } = await api.post(`/pendaftaran/${editingId}/status`, payload, {
         headers: {
@@ -93,20 +117,11 @@ export default function DaftarPemagang() {
           : result.email_notification?.already_sent
             ? 'Email penerimaan sudah terkirim sebelumnya.'
             : result.email_notification?.message || 'Email penerimaan belum terkirim.';
-        const whatsappUrl = result.whatsapp_notification?.url;
-        let whatsappStatus = result.whatsapp_notification?.message || 'Nomor WhatsApp peserta belum tersedia.';
-        if (whatsappUrl && whatsappWindow) {
-          whatsappWindow.opener = null;
-          whatsappWindow.location.href = whatsappUrl;
-          whatsappStatus = 'WhatsApp terbuka di tab baru. Pesan hanya terkirim setelah Anda menekan Kirim.';
-        } else if (whatsappUrl) {
-          whatsappStatus = 'Browser memblokir tab WhatsApp. Izinkan pop-up, lalu simpan perubahan kembali untuk membuka WhatsApp.';
-        } else if (whatsappWindow && !whatsappWindow.closed) {
-          whatsappWindow.close();
-        }
         setAcceptanceNotice({
           emailStatus,
-          whatsappStatus,
+          portalStatus: result.data?.file_surat_balasan
+            ? 'Surat PDF tersedia untuk diunduh di halaman peserta.'
+            : 'Surat penerimaan sedang disiapkan untuk halaman peserta.',
         });
       } else {
         setAcceptanceNotice(null);
@@ -115,12 +130,27 @@ export default function DaftarPemagang() {
       setEditingId(null);
       fetchData(); // Refresh
     } catch (error) {
-      if (whatsappWindow && !whatsappWindow.closed) {
-        whatsappWindow.close();
-      }
       console.log(error.response?.data);
       alert(`Gagal mengupdate status pendaftaran: ${error.response?.data?.message || JSON.stringify(error.response?.data?.errors)}`);
+    } finally {
+      setSavingChanges(false);
     }
+  };
+
+  const handleReplyLetterFileChange = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      alert('Berkas surat penerimaan harus berformat PDF.');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      alert('Ukuran PDF maksimal 10 MB.');
+      event.target.value = '';
+      return;
+    }
+    setFormData((current) => ({ ...current, file_surat_balasan: file }));
   };
 
   const handleEdit = (item) => {
@@ -240,18 +270,37 @@ export default function DaftarPemagang() {
               <h4 style={{ margin: '0', fontSize: '14px', color: '#334155', borderBottom: '1px solid #cbd5e1', paddingBottom: '8px' }}>Tindakan Admin</h4>
 
               <div>
-                <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', fontWeight: '600', color: '#0f172a' }}>Upload Surat Penerimaan (.pdf) <span style={{ color: '#64748b' }}>(opsional)</span></label>
-                <p style={{ margin: '0 0 8px 0', fontSize: '11px', color: '#64748b' }}>Surat penerimaan PAM TECHNO akan dibuat otomatis saat peserta diterima. Unggah PDF hanya jika ingin menggunakan surat pengganti.</p>
+                <label style={{ display: 'block', marginBottom: '8px', fontSize: '13px', fontWeight: '600', color: '#0f172a' }}>Surat Penerimaan (.pdf) <span style={{ color: '#64748b' }}>(opsional)</span></label>
+                <p style={{ margin: '0 0 8px 0', fontSize: '11px', color: '#64748b' }}>Jika PDF dilampirkan, surat ini dikirim sebagai lampiran email dan tersedia untuk diunduh peserta. Jika tidak, surat dibuat otomatis saat peserta diterima.</p>
                 <div style={{ position: 'relative', width: '100%', padding: '15px', border: '1px dashed #cbd5e1', borderRadius: '6px', textAlign: 'center', background: 'white', cursor: 'pointer' }}>
                   <input
                     type="file"
                     accept=".pdf"
-                    onChange={(e) => setFormData({ ...formData, file_surat_balasan: e.target.files[0] })}
+                    onChange={handleReplyLetterFileChange}
                     style={{ opacity: 0, position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', cursor: 'pointer' }}
                   />
                   <div style={{ fontSize: '13px', color: '#475569', fontWeight: '500' }}>
-                    {formData.file_surat_balasan ? (typeof formData.file_surat_balasan === 'string' ? formData.file_surat_balasan : formData.file_surat_balasan.name) : 'Klik untuk upload surat balasan'}
+                    {formData.file_surat_balasan
+                      ? (typeof formData.file_surat_balasan === 'string' ? formData.file_surat_balasan.split('/').pop() : formData.file_surat_balasan.name)
+                      : 'Klik untuk memilih PDF surat penerimaan'}
                   </div>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px' }}>
+                  <button
+                    type="button"
+                    onClick={handlePreviewReplyLetter}
+                    disabled={previewingLetter}
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '7px', padding: '9px 13px', border: '1px solid #cbd5e1', borderRadius: '7px', background: '#fff', color: '#334155', cursor: previewingLetter ? 'wait' : 'pointer', opacity: previewingLetter ? 0.65 : 1, fontWeight: '600' }}
+                  >
+                    <Eye size={16} /> {previewingLetter ? 'Menyiapkan...' : 'Pratinjau PDF'}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={formData.status !== 'Pemagang Aktif' || savingChanges}
+                    style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '7px', padding: '9px 13px', border: 'none', borderRadius: '7px', background: '#4f46e5', color: '#fff', cursor: formData.status === 'Pemagang Aktif' && !savingChanges ? 'pointer' : 'not-allowed', opacity: formData.status === 'Pemagang Aktif' && !savingChanges ? 1 : 0.55, fontWeight: '700' }}
+                  >
+                    <Paperclip size={16} /> {savingChanges ? 'Mengirim...' : 'Lampirkan & Kirim'}
+                  </button>
                 </div>
               </div>
 
@@ -348,8 +397,8 @@ export default function DaftarPemagang() {
             </div>
 
             <div style={{ display: 'flex', gap: '10px', gridColumn: '1 / -1', marginTop: '5px' }}>
-              <button type="submit" style={{ background: '#4f46e5', color: 'white', padding: '10px 20px', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: '600', fontSize: '14px', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
-                {editingId !== null ? 'Simpan Perubahan' : 'Tambah Data'}
+              <button type="submit" disabled={savingChanges} style={{ background: '#4f46e5', color: 'white', padding: '10px 20px', border: 'none', borderRadius: '6px', cursor: savingChanges ? 'wait' : 'pointer', fontWeight: '600', fontSize: '14px', boxShadow: '0 1px 2px rgba(0,0,0,0.05)', opacity: savingChanges ? 0.7 : 1 }}>
+                {savingChanges ? 'Menyimpan...' : editingId !== null ? 'Simpan Perubahan' : 'Tambah Data'}
               </button>
               {editingId !== null && (
                 <button
@@ -369,10 +418,7 @@ export default function DaftarPemagang() {
         <div role="status" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', padding: '16px 18px', borderRadius: '10px', marginBottom: '20px' }}>
           <strong>Status diterima dan surat penerimaan tersedia.</strong>
           <div style={{ marginTop: '6px', fontSize: '13px' }}>{acceptanceNotice.emailStatus}</div>
-          <div style={{ marginTop: '6px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <MessageCircle size={15} />
-            {acceptanceNotice.whatsappStatus}
-          </div>
+          <div style={{ marginTop: '6px', fontSize: '13px' }}>{acceptanceNotice.portalStatus}</div>
         </div>
       )}
 

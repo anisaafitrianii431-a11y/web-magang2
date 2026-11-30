@@ -1,67 +1,78 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Calendar, MapPin, User, MessageSquare, ArrowRight, Activity, Search, Video } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
+import { getYouTubeVideoId } from '../../utils/youtube';
+import YoutubeActivityPlayer from './YoutubeActivityPlayer';
+
+const formatTanggalAktivitas = (value) => {
+  if (!value) return 'Tanggal belum tersedia';
+  const datePart = String(value).slice(0, 10);
+  const date = new Date(`${datePart}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+};
 
 function AktivitasCard({ item, onSelectAktivitas }) {
   const [imgFailed, setImgFailed] = useState(false);
 
-  const getImageUrl = (foto) => {
-    if (!foto) return null;
-    if (foto.startsWith('http://') || foto.startsWith('https://')) return foto;
-    const baseUrl = (API_BASE_URL || 'http://127.0.0.1:8000/api').replace(/\/api\/?$/, '');
-    if (foto.startsWith('/')) return `${baseUrl}${foto}`;
-    return `${baseUrl}/${foto}`;
+  const getImageUrl = (photo) => {
+    if (!photo) return null;
+    if (/^https?:\/\//i.test(photo)) return photo;
+    const baseUrl = (API_BASE_URL).replace(/\/api\/?$/, '');
+    if (photo.startsWith('/')) return `${baseUrl}${photo}`;
+    return `${baseUrl}/${photo}`;
   };
 
-  const imgUrl = getImageUrl(item.foto);
-  const hasVideo = Boolean(item.video || item.video_url);
+  const imgUrl = getImageUrl(item.foto_url || item.foto);
+  const rawVideoUrl = String(item.video || item.video_url || '').trim();
+  const youtubeVideo = Boolean(getYouTubeVideoId(rawVideoUrl));
+  const videoUrl = youtubeVideo ? '' : getImageUrl(rawVideoUrl);
+  const hasVideo = youtubeVideo || Boolean(videoUrl);
 
   return (
     <div className="aktivitas-card shadow-card">
-      {imgUrl && !imgFailed ? (
+      {((imgUrl && !imgFailed) || hasVideo) ? (
         <div className="aktivitas-card-img" style={{ position: 'relative' }}>
-          <img
-            src={imgUrl}
-            alt={item.judul}
-            onError={() => setImgFailed(true)}
-          />
-          {hasVideo && (
+          {youtubeVideo ? (
+            <YoutubeActivityPlayer url={rawVideoUrl} title={item.judul} className="aktivitas-card-youtube" />
+          ) : imgUrl && !imgFailed ? (
+            <img
+              src={imgUrl}
+              alt={item.judul}
+              onError={() => setImgFailed(true)}
+            />
+          ) : (
+            <video
+              src={videoUrl}
+              aria-label={`Video dokumentasi ${item.judul}`}
+              controls
+              preload="metadata"
+              playsInline
+              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            />
+          )}
+          {hasVideo && imgUrl && !imgFailed && !youtubeVideo && (
             <span style={{
               position: 'absolute',
               top: '10px',
               right: '10px',
-              background: 'rgba(15, 23, 42, 0.85)',
-              backdropFilter: 'blur(6px)',
-              color: '#ffffff',
-              padding: '4px 10px',
-              borderRadius: '20px',
-              fontSize: '0.75rem',
-              fontWeight: '700',
               display: 'inline-flex',
               alignItems: 'center',
               gap: '5px',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.25)',
-              zIndex: 2
+              padding: '4px 10px',
+              borderRadius: '20px',
+              background: 'rgba(15, 23, 42, 0.85)',
+              color: '#ffffff',
+              fontSize: '0.75rem',
+              fontWeight: '700',
             }}>
-              <Video size={12} style={{ color: '#818cf8' }} /> Ada Video
+              <Video size={12} /> Ada Video
             </span>
           )}
-        </div>
-      ) : hasVideo ? (
-        <div className="aktivitas-card-img" style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: '#0f172a',
-          minHeight: '160px',
-          color: '#818cf8'
-        }}>
-          <div style={{ textAlign: 'center' }}>
-            <Video size={36} />
-            <span style={{ display: 'block', fontSize: '0.8rem', color: '#cbd5e1', marginTop: '6px' }}>
-              Video Dokumentasi
-            </span>
-          </div>
         </div>
       ) : null}
       <div className="aktivitas-card-content">
@@ -72,7 +83,7 @@ function AktivitasCard({ item, onSelectAktivitas }) {
           </span>
           <span className="aktivitas-date">
             <Calendar size={14} />
-            {item.tanggal}
+            {formatTanggalAktivitas(item.tanggal)}
           </span>
         </div>
 
@@ -123,7 +134,7 @@ function ListAktivitas({ onSelectAktivitas }) {
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    fetch(`${API_BASE_URL || 'http://127.0.0.1:8000/api'}/aktivitas`, {
+    fetch(`${API_BASE_URL}/aktivitas`, {
       headers: { 'Accept': 'application/json' }
     })
       .then(res => {

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { API_BASE_URL } from '../../config/api';
 import { Send, Lock, Star, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 function FormKomentar({ onCommentAdded, onOpenAuth }) {
@@ -18,7 +19,7 @@ function FormKomentar({ onCommentAdded, onOpenAuth }) {
     setLoading(true);
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/api/komentar', {
+      const response = await fetch(`${API_BASE_URL}/komentar`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

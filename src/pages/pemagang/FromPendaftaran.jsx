@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../services/api';
+import { API_BASE_URL } from '../../config/api';
 import { getStoredUser } from '../../utils/auth';
 import {
   compressImageToTarget,
@@ -70,7 +71,7 @@ export default function FormPendaftaran() {
   const [compressingPdf, setCompressingPdf] = useState(false);
   const [pdfCompressionInfo, setPdfCompressionInfo] = useState(null);
   const [pdfCompressionError, setPdfCompressionError] = useState('');
-  const [maxFileSizeMb, setMaxFileSizeMb] = useState(null);
+  const [maxFileSizeKb, setMaxFileSizeKb] = useState(null);
   const [photoTargetSizeKb, setPhotoTargetSizeKb] = useState(null);
   const [compressionSettingsError, setCompressionSettingsError] = useState('');
 
@@ -79,7 +80,7 @@ export default function FormPendaftaran() {
     if (!path) return null;
     if (path.startsWith('data:') || path.startsWith('blob:') || /^https?:\/\//i.test(path)) return path;
     const clean = String(path).replace(/^\/+/, '').replace(/^storage\//, '');
-    return `http://127.0.0.1:8000/storage/${clean}`;
+    return `${API_BASE_URL.replace(/\/api\/?$/, "")}/storage/${clean}`;
   };
 
   const formatDate = (dateStr) => {
@@ -153,7 +154,7 @@ export default function FormPendaftaran() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!maxFileSizeMb) {
+    if (!maxFileSizeKb) {
       setPdfCompressionError('Batas ukuran berkas gagal dimuat. Muat ulang halaman atau hubungi admin.');
       e.target.value = '';
       return;
@@ -167,7 +168,7 @@ export default function FormPendaftaran() {
       const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
       const isImage = file.type.startsWith('image/') || /\.(jpg|jpeg|png)$/i.test(file.name);
 
-      const maxTargetKb = Math.max(100, Math.floor(maxFileSizeMb * 1024 * 0.9));
+      const maxTargetKb = Math.max(100, Math.floor(maxFileSizeKb * 0.9));
       const targetPdfKb = file.size > 1024 * 1024 ? maxTargetKb : Math.min(100, maxTargetKb);
 
       let result;
@@ -181,10 +182,10 @@ export default function FormPendaftaran() {
         return;
       }
 
-      const maxFileSizeBytes = maxFileSizeMb * 1024 * 1024;
+      const maxFileSizeBytes = maxFileSizeKb * 1024;
       if (result.file.size > maxFileSizeBytes) {
         setPdfCompressionError(
-          `Ukuran surat setelah dikompresi masih ${formatFileSize(result.file.size)}. Batas dari admin adalah ${maxFileSizeMb} MB.`
+          `Ukuran surat setelah dikompresi masih ${formatFileSize(result.file.size)}. Batas dari admin adalah ${formatFileSize(maxFileSizeBytes)}.`
         );
         e.target.value = '';
         return;
@@ -248,12 +249,13 @@ export default function FormPendaftaran() {
 
     api.get('/pengaturan-kompresi')
       .then((response) => {
-        const configuredMax = response.data?.data?.max_file_size_mb;
+        const configuredMax = response.data?.data?.max_file_size_kb
+          ?? Math.round(Number(response.data?.data?.max_file_size_mb) * 1024);
         const configuredPhotoTarget = response.data?.data?.photo_target_size_kb;
         if (
           !Number.isInteger(configuredMax)
-          || configuredMax < 1
-          || configuredMax > 10
+          || configuredMax < 250
+          || configuredMax > 5120
           || !Number.isInteger(configuredPhotoTarget)
           || configuredPhotoTarget < 50
           || configuredPhotoTarget > 1024
@@ -261,7 +263,7 @@ export default function FormPendaftaran() {
           throw new Error('Nilai batas ukuran dari server tidak valid.');
         }
         if (!cancelled) {
-          setMaxFileSizeMb(configuredMax);
+          setMaxFileSizeKb(configuredMax);
           setPhotoTargetSizeKb(configuredPhotoTarget);
           setCompressionSettingsError('');
         }
@@ -292,7 +294,7 @@ export default function FormPendaftaran() {
       return;
     }
 
-    if (maxFileSizeMb === null || photoTargetSizeKb === null) {
+    if (maxFileSizeKb === null || photoTargetSizeKb === null) {
       alert('Pengaturan kompresi berkas belum berhasil dimuat. Muat ulang halaman sebelum mengirim pendaftaran.');
       return;
     }
@@ -302,8 +304,8 @@ export default function FormPendaftaran() {
       return;
     }
 
-    if (formData.file_surat_pengantar.size > maxFileSizeMb * 1024 * 1024) {
-      alert(`Ukuran surat pengantar melebihi batas maksimum ${maxFileSizeMb} MB.`);
+    if (formData.file_surat_pengantar.size > maxFileSizeKb * 1024) {
+      alert(`Ukuran surat pengantar melebihi batas maksimum ${formatFileSize(maxFileSizeKb * 1024)}.`);
       return;
     }
 
@@ -1493,7 +1495,7 @@ export default function FormPendaftaran() {
                         type="file" 
                         accept=".pdf,image/jpeg,image/png,.jpg,.jpeg,.png"
                         onChange={handleDocumentUpload}
-                        disabled={compressingPdf || maxFileSizeMb === null}
+                        disabled={compressingPdf || maxFileSizeKb === null}
                         style={{ opacity: 0, position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', cursor: compressingPdf ? 'wait' : 'pointer' }}
                         required={!formData.file_surat_pengantar}
                       />
@@ -1523,9 +1525,9 @@ export default function FormPendaftaran() {
                       <p style={{ margin: '0 0 6px', fontSize: '11px', color: compressionSettingsError ? '#b91c1c' : '#64748b' }} role={compressionSettingsError ? 'alert' : undefined}>
                         {compressionSettingsError
                           ? `Batas ukuran gagal dimuat: ${compressionSettingsError}`
-                          : maxFileSizeMb === null
+                          : maxFileSizeKb === null
                             ? 'Memuat batas ukuran berkas...'
-                            : `Target kompresi 100 KB · Maksimal ukuran setelah kompresi ${maxFileSizeMb} MB`}
+                            : `PDF dikompresi otomatis sesuai batas ukuran ${formatFileSize(maxFileSizeKb * 1024)}`}
                       </p>
 
                       {/* Info kompresi dokumen */}
@@ -1549,8 +1551,8 @@ export default function FormPendaftaran() {
                               : `Ukuran: ${pdfCompressionInfo.compressedSizeFormatted}`}
                             {pdfCompressionInfo.savedPercent > 0 && ` (-${pdfCompressionInfo.savedPercent}%)`}
                             {pdfCompressionInfo.isUnderTarget
-                              ? ' · Optimal'
-                              : ` · Sudah dioptimalkan (maks. ${maxFileSizeMb} MB)`}
+                              ? ' · Dalam batas ukuran'
+                              : ' · Melebihi batas ukuran'}
                           </span>
                         </div>
                       )}

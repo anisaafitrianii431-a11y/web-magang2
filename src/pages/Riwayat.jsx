@@ -67,6 +67,36 @@ function downloadGeneratedPdf(doc, filename) {
     window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
 }
 
+function getAttendanceExportRow(item, index) {
+    const isZoom = String(item.keterangan || "").includes("[ZOOM");
+    const cleanKeterangan = String(item.keterangan || "")
+        .replace("[ZOOM / DARING]", "")
+        .replace("[ZOOM]", "")
+        .trim();
+    let status = item.status || "Tanpa Keterangan";
+
+    if (item.approval_status === "pending") {
+        status = "Menunggu Persetujuan";
+    } else if (item.approval_status === "rejected") {
+        status = "Izin Ditolak (Alpa)";
+    } else if (item.status === "Hadir") {
+        status = isZoom ? "Daring (Zoom)" : "WFO (Kantor)";
+    }
+
+    return {
+        nomor: index + 1,
+        tanggal: String(item.tanggal || "").slice(0, 10) || "-",
+        hari: formatDate(item.tanggal).day,
+        peserta: item.participant_name || item.user?.name || "Peserta Magang",
+        instansi: item.institution || item.instansi || "-",
+        jamMasuk: item.jam_masuk ? item.jam_masuk.slice(0, 5) : "-",
+        jamPulang: item.jam_pulang ? item.jam_pulang.slice(0, 5) : "-",
+        status,
+        jarak: item.jarak_meter ?? "-",
+        keterangan: cleanKeterangan || "-",
+    };
+}
+
 function Riwayat() {
     const currentMonthStr = useMemo(() => new Date().toISOString().slice(0, 7), []);
     const [data, setData] = useState([]);
@@ -85,6 +115,10 @@ function Riwayat() {
     const [participant, setParticipant] = useState(null);
     const [profileLoading, setProfileLoading] = useState(true);
     const [photoError, setPhotoError] = useState(false);
+    const [isExportingExcel, setIsExportingExcel] = useState(false);
+    const [exportError, setExportError] = useState("");
+    const [assignedLocations, setAssignedLocations] = useState([]);
+    const [locationNoticeError, setLocationNoticeError] = useState("");
     const [currentUser, setCurrentUser] = useState(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "null");
@@ -169,6 +203,52 @@ function Riwayat() {
             clearInterval(timer);
         };
     }, [fetchAttendance]);
+
+    useEffect(() => {
+        if (role !== "pembimbing") return undefined;
+
+        let cancelled = false;
+        const loadAssignedLocations = async () => {
+            try {
+                const response = await api.get("/lokasi-absensi");
+                const locations = response.data?.data;
+                if (!Array.isArray(locations)) {
+                    throw new Error("Format daftar lokasi dari server tidak valid.");
+                }
+
+                if (!cancelled) {
+                    setAssignedLocations(locations);
+                    setLocationNoticeError("");
+                }
+            } catch (requestError) {
+                if (!cancelled) {
+                    setLocationNoticeError(
+                        requestError.response?.data?.message
+                        || requestError.message
+                        || "Pemberitahuan lokasi absensi gagal dimuat."
+                    );
+                }
+            }
+        };
+        const refreshLocationsWhenVisible = () => {
+            if (document.visibilityState === "visible") {
+                void loadAssignedLocations();
+            }
+        };
+
+        const initialLoad = window.setTimeout(() => void loadAssignedLocations(), 0);
+        const refreshTimer = window.setInterval(refreshLocationsWhenVisible, 30000);
+        window.addEventListener("focus", refreshLocationsWhenVisible);
+        document.addEventListener("visibilitychange", refreshLocationsWhenVisible);
+
+        return () => {
+            cancelled = true;
+            window.clearTimeout(initialLoad);
+            window.clearInterval(refreshTimer);
+            window.removeEventListener("focus", refreshLocationsWhenVisible);
+            document.removeEventListener("visibilitychange", refreshLocationsWhenVisible);
+        };
+    }, [role]);
 
     useEffect(() => {
         let cancelled = false;
@@ -420,6 +500,166 @@ function Riwayat() {
     }, [data, activeMonth, selectedParticipant, participantsList, role, searchQuery, statusFilter]);
 
     const displayedData = filteredData;
+
+    const getExportFilename = (extension) => {
+        const month = selectedMonth || "semua-bulan";
+        return `rekap-absensi-${month}.${extension}`;
+    };
+
+    const handleExportPdf = () => {
+        setExportError("");
+        try {
+            const rows = displayedData.map(getAttendanceExportRow);
+            const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+            const pageWidth = doc.internal.pageSize.getWidth();
+            const pageHeight = doc.internal.pageSize.getHeight();
+            const margin = 12;
+            const columnWidths = [9, 25, 45, 37, 22, 22, 34, 18, 53];
+            const headers = ["No.", "Tanggal", "Peserta", "Institusi", "Masuk", "Pulang", "Status", "Jarak (m)", "Keterangan"];
+            const filterLabels = [
+                selectedMonth ? `Bulan: ${selectedMonth}` : "Semua bulan",
+                dayFilter ? `Hari: ${dayFilter}` : "Semua hari",
+                statusFilter ? `Status: ${statusFilter}` : "Semua status",
+                selectedParticipant === "all"
+                    ? "Semua peserta"
+                    : `Peserta: ${participantsList.find((participant) => participant.code === selectedParticipant)?.name || selectedParticipant}`,
+                searchQuery ? `Pencarian: ${searchQuery}` : "",
+            ].filter(Boolean);
+
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(15);
+            doc.text("REKAPITULASI DATA ABSENSI", margin, 15);
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(8);
+            const filterLines = doc.splitTextToSize(filterLabels.join("  |  "), pageWidth - margin * 2);
+            doc.text(filterLines, margin, 22);
+
+            let y = 25 + filterLines.length * 4;
+            const drawHeader = () => {
+                let x = margin;
+                doc.setFont("helvetica", "bold");
+                doc.setFontSize(7);
+                headers.forEach((header, index) => {
+                    doc.setFillColor(238, 242, 255);
+                    doc.rect(x, y, columnWidths[index], 8, "F");
+                    doc.setTextColor(30, 41, 59);
+                    doc.text(header, x + 1.5, y + 5.2, { maxWidth: columnWidths[index] - 3 });
+                    x += columnWidths[index];
+                });
+                y += 8;
+            };
+
+            drawHeader();
+            rows.forEach((row) => {
+                const values = [
+                    row.nomor,
+                    row.tanggal,
+                    row.peserta,
+                    row.instansi,
+                    row.jamMasuk,
+                    row.jamPulang,
+                    row.status,
+                    row.jarak,
+                    row.keterangan,
+                ];
+                doc.setFont("helvetica", "normal");
+                doc.setFontSize(7);
+                const wrappedValues = values.map((value, index) => (
+                    doc.splitTextToSize(String(value), columnWidths[index] - 4)
+                ));
+                const rowHeight = Math.max(8, ...wrappedValues.map((lines) => lines.length * 3.5 + 3));
+
+                if (y + rowHeight > pageHeight - margin) {
+                    doc.addPage();
+                    y = margin;
+                    drawHeader();
+                }
+
+                let x = margin;
+                wrappedValues.forEach((lines, index) => {
+                    doc.setDrawColor(226, 232, 240);
+                    doc.rect(x, y, columnWidths[index], rowHeight);
+                    doc.setTextColor(51, 65, 85);
+                    doc.text(lines, x + 2, y + 4.5);
+                    x += columnWidths[index];
+                });
+                y += rowHeight;
+            });
+
+            if (rows.length === 0) {
+                doc.setFont("helvetica", "italic");
+                doc.setFontSize(9);
+                doc.text("Tidak ada catatan absensi yang sesuai dengan filter.", margin, y + 8);
+            }
+
+            doc.save(getExportFilename("pdf"));
+        } catch (requestError) {
+            console.error("Gagal mengekspor rekap absensi ke PDF:", requestError);
+            setExportError("File PDF gagal dibuat. Silakan coba lagi.");
+        }
+    };
+
+    const handleExportExcel = async () => {
+        setIsExportingExcel(true);
+        setExportError("");
+
+        try {
+            const ExcelJS = await import("exceljs");
+            const workbook = new ExcelJS.default.Workbook();
+            workbook.creator = "Portal Magang PAM-TECHNO";
+            workbook.created = new Date();
+
+            const worksheet = workbook.addWorksheet("Rekap Absensi", {
+                views: [{ state: "frozen", ySplit: 1 }],
+            });
+            worksheet.columns = [
+                { header: "No.", key: "nomor", width: 8 },
+                { header: "Tanggal", key: "tanggal", width: 14 },
+                { header: "Hari", key: "hari", width: 16 },
+                { header: "Peserta", key: "peserta", width: 30 },
+                { header: "Institusi", key: "instansi", width: 30 },
+                { header: "Jam Masuk", key: "jamMasuk", width: 14 },
+                { header: "Jam Pulang", key: "jamPulang", width: 14 },
+                { header: "Status Kehadiran", key: "status", width: 26 },
+                { header: "Jarak (meter)", key: "jarak", width: 16 },
+                { header: "Keterangan", key: "keterangan", width: 50 },
+            ];
+            worksheet.addRows(displayedData.map(getAttendanceExportRow));
+            worksheet.autoFilter = {
+                from: "A1",
+                to: "J1",
+            };
+            worksheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+            worksheet.getRow(1).fill = {
+                type: "pattern",
+                pattern: "solid",
+                fgColor: { argb: "FF4F46E5" },
+            };
+            worksheet.eachRow((row) => {
+                row.eachCell((cell) => {
+                    cell.alignment = { vertical: "middle", wrapText: true };
+                });
+            });
+
+            const buffer = await workbook.xlsx.writeBuffer();
+            const file = new Blob([buffer], {
+                type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            });
+            const url = URL.createObjectURL(file);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = getExportFilename("xlsx");
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (requestError) {
+            console.error("Gagal mengekspor rekap absensi ke Excel:", requestError);
+            setExportError("File Excel gagal dibuat. Silakan coba lagi.");
+        } finally {
+            setIsExportingExcel(false);
+        }
+    };
 
     const generateMonthlyPdf = async () => {
         const kopDataUrl = await loadKopDataUrl();
@@ -1363,6 +1603,51 @@ function Riwayat() {
                         </div>
                     </div>
 
+                    {role === "pembimbing" && (
+                        <section
+                            aria-live="polite"
+                            aria-label="Pemberitahuan lokasi absensi"
+                            style={{
+                                marginBottom: "20px",
+                                padding: "14px 16px",
+                                background: "#eff6ff",
+                                border: "1px solid #bfdbfe",
+                                borderRadius: "12px",
+                                color: "#1e3a8a",
+                            }}
+                        >
+                            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700 }}>
+                                <MapPin size={17} />
+                                <span>Lokasi absensi yang ditetapkan untuk Anda</span>
+                            </div>
+                            {locationNoticeError ? (
+                                <p role="alert" style={{ margin: "8px 0 0", fontSize: "13px" }}>
+                                    {locationNoticeError}
+                                </p>
+                            ) : assignedLocations.length > 0 ? (
+                                <ul style={{ margin: "8px 0 0", paddingLeft: "25px", fontSize: "13px" }}>
+                                    {assignedLocations.map((location) => (
+                                        <li key={location.id} style={{ marginTop: "4px" }}>
+                                            <strong>{location.nama_lokasi}</strong>
+                                            {location.alamat ? ` — ${location.alamat}` : ""}
+                                            <span style={{
+                                                marginLeft: "8px",
+                                                color: location.is_active ? "#047857" : "#b45309",
+                                                fontWeight: 600,
+                                            }}>
+                                                {location.is_active ? "Aktif" : "Nonaktif"}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <p style={{ margin: "8px 0 0", fontSize: "13px" }}>
+                                    Belum ada lokasi absensi yang ditetapkan admin untuk Anda.
+                                </p>
+                            )}
+                        </section>
+                    )}
+
                     {/* Menu Navigasi Khusus Admin */}
                     {role === "admin" && (
                         <nav className="management-links attendance-management-links" aria-label="Menu admin">
@@ -1615,9 +1900,33 @@ function Riwayat() {
                     )}
 
                     {/* Search & Filter Toolbar */}
-                    <div className="filter-card" style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap", padding: "14px 18px", background: "#ffffff", borderRadius: "16px", border: "1px solid #e2e8f0", marginBottom: "20px", boxShadow: "0 2px 8px rgba(15, 23, 42, 0.03)" }}>
+                    <div
+                        className="filter-card"
+                        role="region"
+                        aria-label="Filter dan ekspor rekap absensi. Geser ke samping untuk melihat semua pilihan."
+                        tabIndex={0}
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "12px",
+                            flexWrap: "nowrap",
+                            width: "100%",
+                            minWidth: 0,
+                            overflowX: "auto",
+                            overflowY: "hidden",
+                            overscrollBehaviorX: "contain",
+                            scrollbarWidth: "thin",
+                            scrollbarColor: "#94a3b8 #e2e8f0",
+                            padding: "14px 18px 18px",
+                            background: "#ffffff",
+                            borderRadius: "16px",
+                            border: "1px solid #e2e8f0",
+                            marginBottom: "20px",
+                            boxShadow: "0 2px 8px rgba(15, 23, 42, 0.03)",
+                        }}
+                    >
                         {/* 1. Search input */}
-                        <div className="search-input-wrapper" style={{ flex: "1 1 240px", position: "relative", minWidth: "200px" }}>
+                        <div className="search-input-wrapper" style={{ flex: "0 0 240px", position: "relative", minWidth: "200px" }}>
                             <Search className="search-icon-inside" size={16} style={{ color: "#94a3b8" }} />
                             <input
                                 type="text"
@@ -1639,7 +1948,7 @@ function Riwayat() {
                         </div>
 
                         {/* 2. Month picker */}
-                        <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "#ffffff", padding: "0 12px", height: "42px", borderRadius: "10px", border: "1px solid #cbd5e1", transition: "all 0.15s ease" }}>
+                        <div style={{ display: "flex", flex: "0 0 auto", alignItems: "center", gap: "8px", background: "#ffffff", padding: "0 12px", height: "42px", borderRadius: "10px", border: "1px solid #cbd5e1", transition: "all 0.15s ease" }}>
                             <Calendar size={15} color="#6366f1" />
                             <label htmlFor="absensi-month" style={{ fontSize: "12px", fontWeight: "700", color: "#475569", whiteSpace: "nowrap" }}>BULAN:</label>
                             <input
@@ -1661,12 +1970,30 @@ function Riwayat() {
                             )}
                         </div>
 
-                        {/* 3. Status filter select */}
+                        {/* 3. Filter Hari (Senin - Minggu) */}
+                        <select
+                            className="filter-select"
+                            value={dayFilter}
+                            onChange={(e) => setDayFilter(e.target.value)}
+                            style={{ height: "42px", minWidth: "140px", flexShrink: 0 }}
+                            title="Filter hari dalam seminggu"
+                        >
+                            <option value="">Semua Hari</option>
+                            <option value="Senin">📅 Hari Senin</option>
+                            <option value="Selasa">📅 Hari Selasa</option>
+                            <option value="Rabu">📅 Hari Rabu</option>
+                            <option value="Kamis">📅 Hari Kamis</option>
+                            <option value="Jumat">📅 Hari Jumat</option>
+                            <option value="Sabtu">📅 Hari Sabtu</option>
+                            <option value="Minggu">📅 Hari Minggu</option>
+                        </select>
+
+                        {/* 4. Status filter select */}
                         <select
                             className="filter-select"
                             value={statusFilter}
                             onChange={(e) => setStatusFilter(e.target.value)}
-                            style={{ height: "42px", minWidth: "160px" }}
+                            style={{ height: "42px", minWidth: "160px", flexShrink: 0 }}
                         >
                             <option value="">Semua Status</option>
                             <option value="Hadir">Semua Hadir</option>
@@ -1684,7 +2011,7 @@ function Riwayat() {
                                 className="filter-select"
                                 value={selectedParticipant}
                                 onChange={(e) => setSelectedParticipant(e.target.value)}
-                                style={{ height: "42px", minWidth: "180px" }}
+                                style={{ height: "42px", minWidth: "180px", flexShrink: 0 }}
                             >
                                 <option value="all">Semua Peserta ({participantsList.length})</option>
                                 {participantsList.map((p) => (
@@ -1716,6 +2043,7 @@ function Riwayat() {
                                     fontSize: "12.5px",
                                     fontWeight: "650",
                                     cursor: "pointer",
+                                    flexShrink: 0,
                                     whiteSpace: "nowrap",
                                     transition: "all 0.15s ease"
                                 }}
@@ -1724,6 +2052,62 @@ function Riwayat() {
                                 <RotateCcw size={14} />
                                 <span>Reset</span>
                             </button>
+                        )}
+
+                        <div style={{ display: "inline-flex", flex: "0 0 auto", alignItems: "center", gap: "8px", marginLeft: "auto" }}>
+                            <button
+                                type="button"
+                                onClick={handleExportPdf}
+                                disabled={loading || displayedData.length === 0}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "6px",
+                                    height: "42px",
+                                    padding: "0 14px",
+                                    borderRadius: "10px",
+                                    background: "#fff1f2",
+                                    border: "1px solid #fecdd3",
+                                    color: "#be123c",
+                                    fontSize: "12.5px",
+                                    fontWeight: 700,
+                                    cursor: loading || displayedData.length === 0 ? "not-allowed" : "pointer",
+                                    opacity: loading || displayedData.length === 0 ? 0.6 : 1,
+                                    whiteSpace: "nowrap",
+                                }}
+                            >
+                                <Download size={14} />
+                                <span>PDF</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleExportExcel}
+                                disabled={loading || isExportingExcel || displayedData.length === 0}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "6px",
+                                    height: "42px",
+                                    padding: "0 14px",
+                                    borderRadius: "10px",
+                                    background: "#ecfdf5",
+                                    border: "1px solid #a7f3d0",
+                                    color: "#047857",
+                                    fontSize: "12.5px",
+                                    fontWeight: 700,
+                                    cursor: loading || isExportingExcel || displayedData.length === 0 ? "not-allowed" : "pointer",
+                                    opacity: loading || isExportingExcel || displayedData.length === 0 ? 0.6 : 1,
+                                    whiteSpace: "nowrap",
+                                }}
+                            >
+                                <Download size={14} />
+                                <span>{isExportingExcel ? "Menyiapkan..." : "Excel"}</span>
+                            </button>
+                        </div>
+                        {exportError && (
+                            <div role="alert" style={{ flexBasis: "100%", color: "#b91c1c", fontSize: "12px" }}>
+                                {exportError}
+                            </div>
                         )}
                     </div>
 
