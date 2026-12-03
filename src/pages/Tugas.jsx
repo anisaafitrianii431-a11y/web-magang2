@@ -541,7 +541,7 @@ function Tugas() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      window.URL.revokeObjectURL(url);
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 30000);
     } catch (err) {
       alert(err?.response?.data?.message || 'Gagal mengunduh berkas submisi peserta.');
     }

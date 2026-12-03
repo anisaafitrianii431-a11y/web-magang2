@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { X, ExternalLink, Download, FileText, CheckCircle2, AlertCircle, Clock, Calendar, User } from 'lucide-react';
+import { X, Download, FileText, AlertCircle, Calendar, User } from 'lucide-react';
 import api from '../services/api';
 import StatusBadge from './StatusBadge';
 
-export default function DetailModal({ isOpen, onClose, laporan, canModerate = false, showStatus = true, onSubmitStatus, isSavingStatus = false, statusError = '' }) {
+export default function DetailModal({ isOpen, onClose, laporan, canModerate = false, showStatus = true, onSubmitStatus, onOpenFinalize, onOpenAssessment, isSavingStatus = false, statusError = '' }) {
   const [isDownloading, setIsDownloading] = useState(false);
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -11,10 +11,17 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
   const modalContentRef = useRef(null);
   const [downloadError, setDownloadError] = useState('');
   const [selectedStatus, setSelectedStatus] = useState(laporan?.status_laporan || 'Menunggu Review');
+  const [catatanRevisi, setCatatanRevisi] = useState(laporan?.catatan_revisi || '');
+  const [reviewValidationError, setReviewValidationError] = useState('');
+  const googleDocLink = laporan?.riwayat_revisi?.find((revision) => revision.link_google_doc)?.link_google_doc
+    || laporan?.link_google_doc;
+  const isApproved = ['disetujui', 'selesai'].includes(String(laporan?.status_laporan || '').toLowerCase());
 
   useEffect(() => {
     setSelectedStatus(laporan?.status_laporan || 'Menunggu Review');
-  }, [laporan?.id_laporan, laporan?.status_laporan]);
+    setCatatanRevisi(laporan?.catatan_revisi || '');
+    setReviewValidationError('');
+  }, [laporan?.id_laporan, laporan?.status_laporan, laporan?.catatan_revisi]);
 
   useEffect(() => {
     if (previewUrl && previewRef.current) {
@@ -27,30 +34,52 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
 
   if (!isOpen || !laporan) return null;
 
-  const handleDownload = async () => {
+  const downloadPdf = async (urls, filename, fallbackMessage) => {
     setIsDownloading(true);
     setDownloadError('');
 
     try {
-      const response = await api.get(`/v1/laporan-magang/${laporan.id_laporan}/download`, {
-        responseType: 'blob',
-      });
+      let response;
+      let lastError;
+      for (const url of urls) {
+        try {
+          response = await api.get(url, { responseType: 'blob' });
+          break;
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      if (!response) throw lastError || new Error(fallbackMessage);
+
       const fileUrl = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
       const link = document.createElement('a');
       link.href = fileUrl;
-      link.download = laporan.file_pdf_final?.split('/').pop()
-        || laporan.file_laporan_pdf?.split('/').pop()
-        || `laporan-${laporan.id_laporan}.pdf`;
+      link.download = filename;
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(fileUrl), 30000);
     } catch (error) {
-      setDownloadError(error.response?.data?.message || 'PDF laporan gagal diunduh.');
+      setDownloadError(error.response?.data?.message || fallbackMessage);
     } finally {
       setIsDownloading(false);
     }
   };
+
+  const handleDownloadSource = () => {
+    const urls = [`/v1/laporan-magang/${laporan.id_laporan}/download?source=1`];
+    if (laporan.link_google_doc || laporan.riwayat_revisi?.some((revision) => revision.link_google_doc)) {
+      urls.push(`/v1/laporan-magang/${laporan.id_laporan}/google-doc-pdf`);
+    }
+    const filename = laporan.file_laporan_pdf?.split('/').pop() || `laporan-${laporan.id_laporan}.pdf`;
+    return downloadPdf(urls, filename, 'Dokumen laporan gagal diunduh.');
+  };
+
+  const handleDownloadFinal = () => downloadPdf(
+    [`/v1/laporan-magang/${laporan.id_laporan}/download`],
+    laporan.file_pdf_final?.split('/').pop() || `laporan-final-${laporan.id_laporan}.pdf`,
+    'PDF final gagal diunduh.'
+  );
 
   const scrollToTop = () => {
     modalContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -81,7 +110,12 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
 
   const handleSaveStatus = async () => {
     if (!selectedStatus || !onSubmitStatus) return;
-    await onSubmitStatus(laporan.id_laporan, selectedStatus);
+    if (selectedStatus === 'Revisi' && !catatanRevisi.trim()) {
+      setReviewValidationError('Isi catatan agar peserta tahu bagian yang perlu diperbaiki.');
+      return;
+    }
+    setReviewValidationError('');
+    await onSubmitStatus(laporan.id_laporan, selectedStatus, catatanRevisi);
   };
 
   return (
@@ -177,93 +211,47 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
               DOKUMEN & TAUTAN LAPORAN:
             </span>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              {laporan.link_google_doc && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 16px', backgroundColor: '#eff6ff', borderRadius: '10px', border: '1.5px solid #bfdbfe' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
+                <FileText size={16} color="#2563eb" style={{ flexShrink: 0 }} />
+                {googleDocLink ? (
                   <a
-                    href={laporan.link_google_doc}
+                    href={googleDocLink}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '12px 16px',
-                      backgroundColor: '#eff6ff',
-                      borderRadius: '10px',
-                      border: '1.5px solid #bfdbfe',
-                      color: '#1d4ed8',
-                      textDecoration: 'none',
-                      fontWeight: 650,
-                      fontSize: '13px',
-                      transition: 'all 0.15s ease'
-                    }}
+                    title={googleDocLink}
+                    style={{ fontSize: '13px', fontWeight: 650, color: '#1e40af', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      <FileText size={16} color="#2563eb" />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Buka Dokumen di Google Docs</span>
-                    </div>
-                    <ExternalLink size={15} style={{ flexShrink: 0 }} />
+                    Buka dokumen Google Docs/Drive
                   </a>
-                  <span style={{ fontSize: '11.5px', color: '#64748b' }}>
-                    Tautan Google Docs/Drive untuk telaah pembimbing. Jika muncul &quot;Akses Ditolak&quot;, minta peserta mengubah setelan Bagikan menjadi &quot;Siapa saja yang memiliki link&quot;.
-                  </span>
-                </div>
-              )}
-
-              {(laporan.file_laporan_pdf || !laporan.link_google_doc) && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 16px', backgroundColor: '#eff6ff', borderRadius: '10px', border: '1.5px solid #bfdbfe' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flex: 1 }}>
-                    <FileText size={16} color="#2563eb" style={{ flexShrink: 0 }} />
-                    <span
-                      title={laporan.file_laporan_pdf || 'Dokumen Laporan'}
-                      style={{
-                        fontSize: '13px',
-                        fontWeight: 650,
-                        color: '#1e40af',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {laporan.file_laporan_pdf ? laporan.file_laporan_pdf.split('/').pop() : 'Dokumen Laporan'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleDownload}
-                    disabled={isDownloading}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      flexShrink: 0,
-                      whiteSpace: 'nowrap',
-                      backgroundColor: '#2563eb',
-                      color: '#ffffff',
-                      border: 'none',
-                      padding: '6px 12px',
-                      borderRadius: '8px',
-                      fontWeight: 700,
-                      fontSize: '12px',
-                      cursor: 'pointer'
-                    }}
+                ) : (
+                  <span
+                    title={laporan.file_laporan_pdf || 'Dokumen Laporan'}
+                    style={{ fontSize: '13px', fontWeight: 650, color: '#1e40af', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                   >
-                    <Download size={13} />
-                    <span>{isDownloading ? 'Mengunduh...' : 'Unduh'}</span>
-                  </button>
-                </div>
-              )}
+                    {laporan.file_laporan_pdf?.split('/').pop() || 'Dokumen Laporan'}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleDownloadSource}
+                disabled={isDownloading}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: 0, whiteSpace: 'nowrap', backgroundColor: '#2563eb', color: '#ffffff', border: 'none', padding: '6px 12px', borderRadius: '8px', fontWeight: 700, fontSize: '12px', cursor: 'pointer' }}
+              >
+                <Download size={13} />
+                <span>{isDownloading ? 'Mengunduh...' : 'Unduh'}</span>
+              </button>
             </div>
+            {downloadError && <p role="alert" style={{ color: '#b91c1c', fontSize: '12px', marginBottom: 0 }}>{downloadError}</p>}
           </div>
 
-          {/* PDF Final jika ada */}
-          {laporan.file_pdf_final && (
-            <div style={{ background: '#f0fdf4', borderRadius: '14px', border: '1px solid #bbf7d0', padding: '16px', marginBottom: '18px' }}>
+          {/* PDF final section is always shown so every report detail has the same layout. */}
+          <div style={{ background: '#f0fdf4', borderRadius: '14px', border: '1px solid #bbf7d0', padding: '16px', marginBottom: '18px' }}>
               <span style={{ display: 'block', fontSize: '11px', fontWeight: 800, color: '#166534', letterSpacing: '0.5px', marginBottom: '8px' }}>
                 PDF FINAL BERTANDA TANGAN & STEMPEL:
               </span>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {laporan.file_pdf_final ? <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={handlePreviewFinal}
@@ -274,14 +262,53 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                 </button>
                 <button
                   type="button"
-                  onClick={handleDownload}
+                  onClick={handleDownloadFinal}
                   disabled={isDownloading}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '7px 14px', borderRadius: '8px', background: '#16a34a', border: 'none', color: '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
                 >
                   <Download size={13} />
                   <span>{isDownloading ? 'Mengunduh...' : 'Unduh PDF Final'}</span>
                 </button>
+                {canModerate && isApproved && onOpenFinalize && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenFinalize(laporan)}
+                    style={{ padding: '7px 14px', borderRadius: '8px', background: '#16a34a', border: 'none', color: '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Perbarui Tanda Tangan
+                  </button>
+                )}
+                {canModerate && isApproved && onOpenAssessment && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAssessment(laporan)}
+                    style={{ padding: '7px 14px', borderRadius: '8px', background: '#4f46e5', border: 'none', color: '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Beri Nilai
+                  </button>
+                )}
               </div>
+              : <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <p style={{ margin: 0, color: '#166534', fontSize: '12px' }}>PDF final belum tersedia.</p>
+                {canModerate && isApproved && onOpenFinalize && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenFinalize(laporan)}
+                    style={{ padding: '7px 14px', borderRadius: '8px', background: '#16a34a', border: 'none', color: '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Tanda Tangan &amp; Stempel
+                  </button>
+                )}
+                {canModerate && isApproved && onOpenAssessment && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAssessment(laporan)}
+                    style={{ padding: '7px 14px', borderRadius: '8px', background: '#4f46e5', border: 'none', color: '#ffffff', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Beri Nilai
+                  </button>
+                )}
+              </div>}
               {previewUrl && (
                 <>
                   <iframe
@@ -317,9 +344,7 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                   </div>
                 </>
               )}
-              {downloadError && <p role="alert" style={{ color: '#b91c1c', fontSize: '12px', marginTop: '6px' }}>{downloadError}</p>}
             </div>
-          )}
 
           {/* Catatan Revisi dari Pembimbing */}
           {laporan.catatan_revisi && (
@@ -390,13 +415,36 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                 id="laporan-status"
                 className="form-control"
                 value={selectedStatus}
-                onChange={(event) => setSelectedStatus(event.target.value)}
+                onChange={(event) => {
+                  setSelectedStatus(event.target.value);
+                  setReviewValidationError('');
+                }}
                 style={{ width: '100%', height: '40px', borderRadius: '8px', border: '1.5px solid #cbd5e1', padding: '0 12px', fontSize: '13px' }}
               >
                 <option value="Menunggu Review">Menunggu Review</option>
                 <option value="Revisi">Revisi</option>
                 <option value="Disetujui">Disetujui</option>
               </select>
+              {selectedStatus === 'Revisi' && (
+                <div style={{ marginTop: '12px' }}>
+                  <label htmlFor="catatan-revisi" style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                    Catatan revisi untuk peserta
+                  </label>
+                  <textarea
+                    id="catatan-revisi"
+                    className="form-control"
+                    value={catatanRevisi}
+                    onChange={(event) => {
+                      setCatatanRevisi(event.target.value);
+                      setReviewValidationError('');
+                    }}
+                    rows={4}
+                    placeholder="Jelaskan bagian laporan yang perlu diperbaiki..."
+                    style={{ width: '100%', resize: 'vertical', boxSizing: 'border-box' }}
+                  />
+                </div>
+              )}
+              {reviewValidationError && <p role="alert" style={{ color: '#b91c1c', fontSize: '12px', marginTop: '6px' }}>{reviewValidationError}</p>}
               {statusError && <p role="alert" style={{ color: '#b91c1c', fontSize: '12px', marginTop: '6px' }}>{statusError}</p>}
             </div>
           )}

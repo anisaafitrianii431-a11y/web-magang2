@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import Sidebar from '../components/Sidebar';
 import Navbar from '../components/Navbar';
@@ -10,6 +10,7 @@ import UploadLaporanModal from '../components/UploadLaporanModal';
 import RevisiModal from '../components/RevisiModal';
 import DetailModal from '../components/DetailModal';
 import FinalisasiLaporanModal from '../components/FinalisasiLaporanModal';
+import { getStoredUser, normalizeRole } from '../utils/auth';
 import '../App.css';
 
 const laporanEndpoint = '/v1/laporan-magang';
@@ -20,18 +21,13 @@ function getApiError(error, fallback) {
   return error.response?.data?.message || fallback;
 }
 
-function getCurrentUser() {
-  try {
-    return JSON.parse(localStorage.getItem('user') || 'null');
-  } catch {
-    return null;
-  }
-}
-
 function LaporanModule() {
   const location = useLocation();
-  const currentUser = getCurrentUser();
-  const currentRole = currentUser?.role === 'pembimbing' ? 'pembimbing' : 'anak_magang';
+  const navigate = useNavigate();
+  const currentUser = getStoredUser();
+  const normalizedRole = normalizeRole(currentUser?.role);
+  // Admin dan pembimbing sama-sama mengelola laporan; peserta hanya mengirim laporan.
+  const currentRole = ['admin', 'pembimbing'].includes(normalizedRole) ? 'pembimbing' : 'anak_magang';
   const [laporanList, setLaporanList] = useState([]);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -140,13 +136,14 @@ function LaporanModule() {
     }
   };
 
-  const handleSubmitStatus = async (idLaporan, statusLaporan) => {
+  const handleSubmitStatus = async (idLaporan, statusLaporan, catatanRevisi) => {
     setIsSaving(true);
     setStatusError('');
 
     try {
       const response = await api.post(`${laporanEndpoint}/${idLaporan}/review`, {
         status_laporan: statusLaporan,
+        catatan_revisi: statusLaporan === 'Revisi' ? catatanRevisi : null,
       });
       const updatedReport = response.data.data;
       setLaporanList((items) => items.map((item) => item.id_laporan === idLaporan
@@ -223,6 +220,7 @@ function LaporanModule() {
               }}
               onOpenDetail={(laporan) => {
                 setSelectedLaporan(laporan);
+                setStatusError('');
                 setIsDetailOpen(true);
               }}
               onOpenFinalize={(laporan) => {
@@ -269,6 +267,21 @@ function LaporanModule() {
           laporan={selectedLaporan}
           canModerate={currentRole === 'pembimbing'}
           onSubmitStatus={handleSubmitStatus}
+          onOpenFinalize={(laporan) => {
+            setSelectedLaporan(laporan);
+            setFinalizationError('');
+            setIsDetailOpen(false);
+            setIsFinalizationOpen(true);
+          }}
+          onOpenAssessment={(laporan) => {
+            setIsDetailOpen(false);
+            navigate('/laporan/penilaian', {
+              state: {
+                id_laporan: laporan.id_laporan,
+                id_peserta: laporan.id_peserta,
+              },
+            });
+          }}
           isSavingStatus={isSaving}
           statusError={statusError}
         />

@@ -1,19 +1,46 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
 import api from '../services/api';
-import { applyKopToPdfPage, KOP_TOP_SAFE_Y, loadKopDataUrl } from '../utils/kopSurat';
+import { splitAssessmentQuestion } from '../utils/assessmentQuestion';
+
+const LETTER_GRADE_SCORES = {
+  A: '90',
+  B: '75',
+  C: '60',
+  D: '50',
+  E: '40',
+};
+
+function getLetterGrade(score) {
+  if (score >= 80) return 'A';
+  if (score >= 66) return 'B';
+  if (score >= 55) return 'C';
+  if (score >= 45) return 'D';
+  return 'E';
+}
 
 function getPredicate(score) {
-  if (score >= 85) return 'A (Sangat Baik)';
-  if (score >= 75) return 'B+ (Baik)';
-  if (score >= 65) return 'B (Cukup Baik)';
-  if (score >= 50) return 'C (Perlu Evaluasi)';
-  return 'D (Kurang)';
+  if (score >= 80) return 'A (Sangat Baik)';
+  if (score >= 66) return 'B (Baik)';
+  if (score >= 55) return 'C (Cukup)';
+  if (score >= 45) return 'D (Kurang)';
+  return 'E (Sangat Kurang)';
 }
 
 function formatScore(score) {
   return Number.isInteger(score) ? String(score) : score.toFixed(2);
+}
+
+async function loadCampusLogoDataUrl() {
+  const response = await fetch('/stt-payakumbuh-logo.png');
+  if (!response.ok) throw new Error('Lambang kampus tidak dapat dimuat.');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return `data:image/png;base64,${btoa(binary)}`;
 }
 
 function getInitialScores(penilaian, criteria) {
@@ -40,6 +67,12 @@ function hasCompletedAssessment(penilaian) {
   ));
 }
 
+function isReportReadyForAssessment(participant) {
+  return ['disetujui', 'selesai'].includes(
+    String(participant?.laporan?.status_laporan || '').toLowerCase()
+  );
+}
+
 function getApiError(error) {
   const validationErrors = error.response?.data?.errors;
   if (validationErrors) return Object.values(validationErrors).flat().join(' ');
@@ -62,6 +95,8 @@ async function requestParticipants() {
 }
 
 export default function PenilaianPage({ onSubmit, isSaving, submitError }) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [participants, setParticipants] = useState([]);
   const [criteria, setCriteria] = useState([]);
   const [selectedParticipant, setSelectedParticipant] = useState(null);
@@ -116,6 +151,24 @@ export default function PenilaianPage({ onSubmit, isSaving, submitError }) {
     setFormError('');
   };
 
+  useEffect(() => {
+    const reportId = location.state?.id_laporan;
+    if (!reportId || loading) return;
+
+    const participant = participants.find((item) => (
+      String(item.laporan?.id_laporan) === String(reportId)
+      && String(item.user_id) === String(location.state?.id_peserta)
+    ));
+    if (participant && isReportReadyForAssessment(participant)) {
+      setSelectedParticipant(participant);
+      setScores(getInitialScores(participant.penilaian, criteria));
+      setFormError('');
+    } else {
+      setLoadError('Laporan belum ditemukan atau belum disetujui untuk dinilai.');
+    }
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, loading, participants, criteria, navigate]);
+
   const handleDownloadPdf = async (participant) => {
     setDownloadingUserId(participant.user_id);
     setDownloadError('');
@@ -126,69 +179,123 @@ export default function PenilaianPage({ onSubmit, isSaving, submitError }) {
         throw new Error('Penilaian belum lengkap dan belum dapat diunduh.');
       }
 
-      const kopDataUrl = await loadKopDataUrl();
       const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
       const pageWidth = doc.internal.pageSize.getWidth();
       const margin = 18;
       const total = Number(evaluation.nilai_akhir);
+      const campusLogo = await loadCampusLogoDataUrl();
 
-      applyKopToPdfPage(doc, kopDataUrl);
-
-      doc.setFontSize(15);
-      doc.setFont('helvetica', 'bold');
-      doc.text('FORM PENILAIAN AKHIR PEMAGANG', margin, KOP_TOP_SAFE_Y + 4);
+      // Campus form header and page spacing follow the supplied paper form.
+      doc.addImage(campusLogo, 'PNG', 20, 7, 23, 23);
+      doc.setTextColor(35, 35, 35);
+      doc.setDrawColor(45, 45, 45);
+      doc.setLineWidth(0.35);
+      doc.setFont('times', 'bold');
       doc.setFontSize(10);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`Nama peserta: ${participant.nama_peserta || '-'}`, margin, KOP_TOP_SAFE_Y + 14);
-      doc.text(`Asal instansi: ${participant.asal_instansi || '-'}`, margin, KOP_TOP_SAFE_Y + 21);
-      if (participant.laporan?.judul_laporan) {
-        doc.text(`Judul laporan: ${participant.laporan.judul_laporan}`, margin, KOP_TOP_SAFE_Y + 28, {
-          maxWidth: pageWidth - margin * 2,
-        });
-      }
+      doc.text('SEKOLAH TINGGI TEKNOLOGI PAYAKUMBUH', pageWidth / 2, 12, { align: 'center' });
+      doc.setFontSize(15);
+      doc.text('PROGRAM STUDI INFORMATIKA', pageWidth / 2, 19, { align: 'center' });
+      doc.setFontSize(8);
+      doc.setFont('times', 'italic');
+      doc.text('Jl. Khatib Sulaiman Sawah Padang Payakumbuh 26227', pageWidth / 2, 23, { align: 'center' });
+      doc.text('Telp. 0752-796063  Fax. 0752-90063  E-mail: prodiinformatika.stt2@gmail.com', pageWidth / 2, 27, { align: 'center' });
+      doc.setLineWidth(0.7);
+      doc.line(margin, 30, pageWidth - margin, 30);
+      doc.setLineWidth(0.3);
+      doc.line(margin, 31.5, pageWidth - margin, 31.5);
 
-      const tableTop = participant.laporan?.judul_laporan ? KOP_TOP_SAFE_Y + 40 : KOP_TOP_SAFE_Y + 35;
-      const columns = [margin, margin + 10, margin + 101, margin + 128, margin + 151];
-      const tableRight = pageWidth - margin;
-      const rowHeight = 10;
+      doc.setFontSize(13);
+      doc.setFont('times', 'bold');
+      doc.text('FORMULIR PENILAIAN PEMBIMBING LAPANGAN', pageWidth / 2, 40, { align: 'center' });
+      doc.setFontSize(10);
+      doc.setFont('times', 'normal');
+      doc.text('Sebagai Pembimbing Lapangan Kerja Praktek dari mahasiswa yang tersebut dibawah ini:', margin, 50);
+      doc.text(`Nama : ${participant.nama_peserta || '-'}`, margin + 22, 58);
+      doc.text(`NPM  : ${participant.nim || '-'}`, margin + 22, 64);
+      doc.text('setelah mengikuti pelaksanaan Kerja Praktek mahasiswa tersebut, memberikan NILAI :', margin, 71);
 
-      doc.setFillColor(239, 246, 255);
-      doc.rect(margin, tableTop, tableRight - margin, rowHeight, 'F');
-      doc.setFont('helvetica', 'bold');
-      doc.text('No.', columns[0] + 1, tableTop + 6.5);
-      doc.text('Aspek yang dinilai', columns[1], tableTop + 6.5);
-      doc.text('Nilai', columns[2], tableTop + 6.5);
-      doc.text('Bobot', columns[3], tableTop + 6.5);
-      doc.text('Nilai akhir', columns[4], tableTop + 6.5);
+      // Match the compact three-column layout of the campus assessment form.
+      const colWidths = [28, 122, 24];
+      const tableLeft = margin;
+      const tableRight = tableLeft + colWidths[0] + colWidths[1] + colWidths[2];
+      let currentY = 75;
+      const headerHeight = 11;
+
+      doc.setDrawColor(45, 45, 45);
+      doc.setLineWidth(0.25);
+      doc.rect(tableLeft, currentY, tableRight - tableLeft, headerHeight);
+      doc.line(tableLeft + colWidths[0], currentY, tableLeft + colWidths[0], currentY + headerHeight);
+      doc.line(tableLeft + colWidths[0] + colWidths[1], currentY, tableLeft + colWidths[0] + colWidths[1], currentY + headerHeight);
+      doc.setFont('times', 'bold');
+      doc.setFontSize(8.5);
+      doc.text(['ASPEK', 'PENILAIAN'], tableLeft + colWidths[0] / 2, currentY + 4, { align: 'center', lineHeightFactor: 1.05 });
+      doc.text('DESKRIPSI ASPEK PENILAIAN', tableLeft + colWidths[0] + colWidths[1] / 2, currentY + 7, { align: 'center' });
+      doc.text(['SKOR', '(0-100)'], tableLeft + colWidths[0] + colWidths[1] + colWidths[2] / 2, currentY + 4, { align: 'center', lineHeightFactor: 1.05 });
+      currentY += headerHeight;
 
       const savedCriteria = getSavedCriteria(evaluation);
-      savedCriteria.forEach((criterion, index) => {
-        const rowY = tableTop + rowHeight * (index + 1);
+      let rawSum = 0;
+      savedCriteria.forEach((criterion) => {
         const score = Number(criterion.nilai);
-        const weight = Number(criterion.bobot);
-        const weightedScore = Number(criterion.nilai_akhir ?? (score * weight / 100));
+        rawSum += score;
+        const { aspect, description } = splitAssessmentQuestion(criterion.pertanyaan || criterion.aspek || '-');
+        const aspectLines = doc.splitTextToSize(aspect, colWidths[0] - 4);
+        const descLines = doc.splitTextToSize(description || aspect, colWidths[1] - 4);
+        const lineCount = Math.max(aspectLines.length, descLines.length, 1);
+        const rowHeight = Math.max(12, lineCount * 4.1 + 3);
 
-        doc.setDrawColor(203, 213, 225);
-        doc.line(margin, rowY + rowHeight, tableRight, rowY + rowHeight);
-        doc.setFont('helvetica', 'normal');
-        doc.text(String(index + 1), columns[0] + 1, rowY + 6.5);
-        doc.text(criterion.pertanyaan || criterion.aspek || '-', columns[1], rowY + 6.5, { maxWidth: 88 });
-        doc.text(formatScore(score), columns[2], rowY + 6.5);
-        doc.text(`${weight}%`, columns[3], rowY + 6.5);
-        doc.text(formatScore(weightedScore), columns[4], rowY + 6.5);
+        doc.rect(tableLeft, currentY, tableRight - tableLeft, rowHeight);
+        doc.line(tableLeft + colWidths[0], currentY, tableLeft + colWidths[0], currentY + rowHeight);
+        doc.line(tableLeft + colWidths[0] + colWidths[1], currentY, tableLeft + colWidths[0] + colWidths[1], currentY + rowHeight);
+
+        doc.setFont('times', 'bold');
+        doc.setFontSize(8.5);
+        doc.text(aspectLines, tableLeft + 1.5, currentY + 4.2);
+        doc.setFont('times', 'normal');
+        doc.text(descLines, tableLeft + colWidths[0] + 1.5, currentY + 4.2);
+        doc.text(formatScore(score), tableLeft + colWidths[0] + colWidths[1] + colWidths[2] / 2, currentY + rowHeight / 2 + 1.5, { align: 'center' });
+
+        currentY += rowHeight;
       });
 
-      const totalY = tableTop + rowHeight * (savedCriteria.length + 1) + 10;
+      const summaryRowHeight = 8;
+      doc.rect(tableLeft, currentY, tableRight - tableLeft, summaryRowHeight);
+      doc.line(tableLeft + colWidths[0] + colWidths[1], currentY, tableLeft + colWidths[0] + colWidths[1], currentY + summaryRowHeight);
+      doc.setFont('times', 'bold');
+      doc.text('TOTAL', tableLeft + colWidths[0] + colWidths[1] - 3, currentY + 5.5, { align: 'right' });
+      doc.text(formatScore(rawSum), tableLeft + colWidths[0] + colWidths[1] + colWidths[2] / 2, currentY + 5.5, { align: 'center' });
+      currentY += summaryRowHeight;
+
+      doc.rect(tableLeft, currentY, tableRight - tableLeft, summaryRowHeight);
+      doc.line(tableLeft + colWidths[0] + colWidths[1], currentY, tableLeft + colWidths[0] + colWidths[1], currentY + summaryRowHeight);
+      doc.text(`NILAI (Total/${savedCriteria.length || 5})`, tableLeft + colWidths[0] + colWidths[1] - 3, currentY + 5.5, { align: 'right' });
+      doc.text(`${formatScore(total)} (${getLetterGrade(total)})`, tableLeft + colWidths[0] + colWidths[1] + colWidths[2] / 2, currentY + 5.5, { align: 'center' });
+      currentY += summaryRowHeight + 6;
+
+      // Keterangan Skor Nilai box
+      doc.setFontSize(8.5);
+      doc.rect(margin, currentY, 52, 27);
       doc.setFont('helvetica', 'bold');
-      doc.text('Total nilai:', columns[3], totalY);
-      doc.text(formatScore(total), columns[4], totalY);
-      doc.text(`Predikat: ${evaluation.poin_nilai || getPredicate(total)}`, margin, totalY + 9);
+      doc.text('Keterangan Skor Nilai', margin + 26, currentY + 4.5, { align: 'center' });
       doc.setFont('helvetica', 'normal');
-      doc.text(
-        `Tanggal penilaian: ${evaluation.tanggal_nilai ? new Date(evaluation.tanggal_nilai).toLocaleDateString('id-ID') : '-'}`,
-        margin,
-        totalY + 18
-      );
+      doc.text('A = 80 - 100', margin + 14, currentY + 9.5);
+      doc.text('B = 66 - 79', margin + 14, currentY + 13.5);
+      doc.text('C = 55 - 65', margin + 14, currentY + 17.5);
+      doc.text('D = 45 - 54', margin + 14, currentY + 21.5);
+      doc.text('E = < 45', margin + 14, currentY + 25.5);
+
+      // Pembimbing Lapangan signature block
+      const signY = currentY + 34;
+      const year = new Date().getFullYear();
+      doc.setFontSize(9.5);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Pembimbing Lapangan', margin, signY);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Payakumbuh, ........................ ${year}`, tableRight - 60, signY);
+      doc.text('Nama    : ..........................................', margin, signY + 8);
+      doc.text('NIK/NIP : ..........................................', margin, signY + 14);
+      doc.text('Jabatan : ..........................................', margin, signY + 20);
+      doc.text('( .......................................... )', tableRight - 60, signY + 22);
 
       doc.save(`penilaian-akhir-${participant.user_id}.pdf`);
     } catch (error) {
@@ -207,6 +314,7 @@ export default function PenilaianPage({ onSubmit, isSaving, submitError }) {
 
     const saved = await onSubmit({
       id_peserta: selectedParticipant.user_id,
+      id_laporan_magang: report?.id_laporan,
       rincian_nilai: scores,
     });
     if (!saved) return;
@@ -272,21 +380,39 @@ export default function PenilaianPage({ onSubmit, isSaving, submitError }) {
                         <button
                           type="button"
                           onClick={() => openAssessment(participant)}
+                          disabled={!isReportReadyForAssessment(participant)}
+                          title={isReportReadyForAssessment(participant)
+                            ? 'Buka penilaian laporan yang sudah disetujui'
+                            : 'Laporan harus disetujui pembimbing sebelum dinilai'}
                           style={{
                             padding: 0,
                             border: 0,
                             background: 'none',
-                            color: '#1d4ed8',
+                            color: isReportReadyForAssessment(participant) ? '#1d4ed8' : '#64748b',
                             fontWeight: 700,
-                            cursor: 'pointer',
+                            cursor: isReportReadyForAssessment(participant) ? 'pointer' : 'not-allowed',
                             textAlign: 'left',
                           }}
                         >
                           {participant.nama_peserta}
                         </button>
                         <div className="cell-subtitle">{participant.asal_instansi || participant.email}</div>
+                        {!isReportReadyForAssessment(participant) && (
+                          <div style={{ fontSize: '11px', color: '#b45309', marginTop: '3px' }}>Menunggu laporan disetujui</div>
+                        )}
                       </td>
-                      <td>{participant.penilaian?.nilai_akhir ?? participant.laporan?.nilai_laporan ?? '—'}</td>
+                      <td>
+                        {(() => {
+                          const finalScore = participant.penilaian?.nilai_akhir ?? participant.laporan?.nilai_laporan;
+                          if (finalScore === null || finalScore === undefined || finalScore === '') return '—';
+                          const numericScore = Number(finalScore);
+                          const predicate = participant.penilaian?.poin_nilai
+                            || participant.laporan?.poin_nilai
+                            || (Number.isFinite(numericScore) ? getPredicate(numericScore) : '');
+                          const formattedScore = Number.isFinite(numericScore) ? formatScore(numericScore) : finalScore;
+                          return predicate ? `${formattedScore} (${predicate})` : formattedScore;
+                        })()}
+                      </td>
                       <td>
                         <button
                           type="button"
@@ -337,60 +463,115 @@ export default function PenilaianPage({ onSubmit, isSaving, submitError }) {
             <div className="table-card">
               <div className="table-card-header">Form Penilaian Pemagang</div>
               <div style={{ overflowX: 'auto' }}>
-                <table className="custom-table" style={{ minWidth: '680px' }}>
+                <table className="custom-table penilaian-form-table" style={{ minWidth: '760px' }}>
                   <thead>
                     <tr>
-                      <th style={{ width: '8%' }}>NO</th>
+                      <th style={{ width: '52px' }}>NO</th>
                       <th>ASPEK YANG DINILAI</th>
-                      <th style={{ width: '18%' }}>NILAI (0–100)</th>
-                      <th style={{ width: '14%' }}>BOBOT</th>
-                      <th style={{ width: '18%' }}>NILAI AKHIR</th>
+                      <th style={{ width: '210px', minWidth: '210px' }}>NILAI (HURUF &amp; ANGKA)</th>
+                      <th style={{ width: '95px', whiteSpace: 'nowrap' }}>BOBOT</th>
+                      <th style={{ width: '120px', whiteSpace: 'nowrap' }}>NILAI AKHIR</th>
                     </tr>
                   </thead>
                   <tbody>
                     {criteria.map((criterion, index) => {
                       const criterionKey = String(criterion.id);
                       const score = scores[criterionKey];
-                      const weightedScore = score === '' || score === undefined
+                      const hasScore = score !== '' && score !== undefined && Number.isFinite(Number(score));
+                      const numericScore = hasScore ? Number(score) : null;
+                      const rowLetter = hasScore && numericScore >= 0 && numericScore <= 100
+                        ? getLetterGrade(numericScore)
+                        : null;
+                      const weightedScore = !hasScore
                         ? null
-                        : Math.round(Number(score) * Number(criterion.bobot)) / 100;
+                        : Math.round(numericScore * Number(criterion.bobot)) / 100;
+                      const { aspect, description } = splitAspectDescription(criterion.pertanyaan);
                       return (
                         <tr key={criterion.id}>
                           <td>{index + 1}</td>
-                          <td>{criterion.pertanyaan}</td>
                           <td>
-                            <input
-                              aria-label={`Nilai ${criterion.pertanyaan} nomor ${index + 1}`}
-                              type="number"
-                              className="form-control"
-                              min="0"
-                              max="100"
-                              step="0.01"
-                              value={score}
-                              onChange={(event) => setScores((current) => ({
-                                ...current,
-                                [criterionKey]: event.target.value,
-                              }))}
-                              required
-                            />
+                            <div style={{ fontWeight: 700, color: '#0f172a' }}>{aspect}</div>
+                            {description && (
+                              <div style={{ fontSize: '12px', color: '#64748b', marginTop: '3px', lineHeight: 1.45 }}>
+                                {description}
+                              </div>
+                            )}
                           </td>
-                          <td>{Number(criterion.bobot)}%</td>
+                          <td>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', width: '100%', boxSizing: 'border-box' }}>
+                              <select
+                                aria-label={`Nilai huruf ${aspect} nomor ${index + 1}`}
+                                className="form-control penilaian-grade-select"
+                                value={rowLetter || ''}
+                                onChange={(event) => {
+                                  const selectedLetter = event.target.value;
+                                  setScores((current) => ({
+                                    ...current,
+                                    [criterionKey]: selectedLetter ? LETTER_GRADE_SCORES[selectedLetter] : '',
+                                  }));
+                                }}
+                                style={{
+                                  boxSizing: 'border-box',
+                                  padding: '8px 6px',
+                                  fontSize: '14px',
+                                  fontWeight: 700,
+                                  color: rowLetter ? '#1d4ed8' : '#64748b',
+                                  backgroundColor: rowLetter ? '#eff6ff' : '#ffffff',
+                                }}
+                              >
+                                <option value="">Huruf</option>
+                                <option value="A">A</option>
+                                <option value="B">B</option>
+                                <option value="C">C</option>
+                                <option value="D">D</option>
+                                <option value="E">E</option>
+                              </select>
+                              <input
+                                aria-label={`Nilai ${criterion.pertanyaan} nomor ${index + 1}`}
+                                type="number"
+                                className="form-control penilaian-score-input"
+                                min="0"
+                                max="100"
+                                step="0.01"
+                                placeholder="0–100"
+                                value={score}
+                                onChange={(event) => setScores((current) => ({
+                                  ...current,
+                                  [criterionKey]: event.target.value,
+                                }))}
+                                style={{
+                                  boxSizing: 'border-box',
+                                  padding: '8px 10px',
+                                  fontSize: '14px',
+                                  fontWeight: 600,
+                                  color: '#0f172a',
+                                }}
+                                required
+                              />
+                            </div>
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{Number(criterion.bobot)}%</td>
                           <td>{weightedScore === null ? '—' : formatScore(weightedScore)}</td>
                         </tr>
                       );
                     })}
-                    <tr>
+                    <tr className="penilaian-total-row">
                       <th colSpan="3" style={{ textAlign: 'right' }}>Total nilai</th>
                       <th>{activeWeight.toFixed(2)}%</th>
-                      <th>{allScoresEntered ? formatScore(weightedTotal) : '—'}</th>
+                      <th>{allScoresEntered ? `${formatScore(weightedTotal)} (${getLetterGrade(weightedTotal)})` : '—'}</th>
                     </tr>
                   </tbody>
                 </table>
               </div>
               <div style={{ padding: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
-                <strong>
-                  Predikat: {allScoresEntered ? getPredicate(weightedTotal) : 'Isi semua nilai terlebih dahulu'}
-                </strong>
+                <div>
+                  <strong>
+                    Predikat: {allScoresEntered ? getPredicate(weightedTotal) : 'Isi semua nilai terlebih dahulu'}
+                  </strong>
+                  <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
+                    Keterangan Skor Nilai: A = 80–100 &nbsp;|&nbsp; B = 66–79 &nbsp;|&nbsp; C = 55–65 &nbsp;|&nbsp; D = 45–54 &nbsp;|&nbsp; E = &lt;45
+                  </div>
+                </div>
                 <button type="submit" className="btn-primary" disabled={!allScoresEntered || isSaving}>
                   {isSaving ? 'Menyimpan...' : 'Simpan Penilaian'}
                 </button>

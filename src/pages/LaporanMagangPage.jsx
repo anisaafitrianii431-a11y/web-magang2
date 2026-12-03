@@ -447,7 +447,7 @@ export default function LaporanMagangPage({
                             <span>Detail</span>
                           </button>
 
-                          {/* Tombol Khusus Pembimbing Finalisasi */}
+                          {/* Tombol finalisasi laporan untuk pembimbing */}
                           {currentRole === 'pembimbing' && (
                             <button
                               type="button"

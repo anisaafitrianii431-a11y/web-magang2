@@ -1524,5 +1524,49 @@ table tbody tr:last-child td,
   background: #64748b;
 }
 
+.custom-table.penilaian-form-table th:nth-child(3),
+.custom-table.penilaian-form-table td:nth-child(3) {
+  width: 240px !important;
+  min-width: 240px !important;
+}
+
+.penilaian-grade-select {
+  width: 92px !important;
+  min-width: 92px !important;
+  max-width: 92px !important;
+  flex-shrink: 0 !important;
+}
+
+.penilaian-score-input {
+  width: 96px !important;
+  min-width: 96px !important;
+  max-width: 96px !important;
+  flex-shrink: 0 !important;
+}
+
+.custom-table.penilaian-form-table th:nth-child(4),
+.custom-table.penilaian-form-table td:nth-child(4) {
+  width: 100px !important;
+}
+
+.custom-table.penilaian-form-table th:nth-child(5),
+.custom-table.penilaian-form-table td:nth-child(5) {
+  width: 130px !important;
+}
+
+.custom-table.penilaian-form-table tr.penilaian-total-row th:nth-child(1) {
+  width: auto !important;
+  text-align: right !important;
+}
+
+.custom-table.penilaian-form-table tr.penilaian-total-row th:nth-child(2) {
+  width: 100px !important;
+  min-width: 100px !important;
+}
+
+.custom-table.penilaian-form-table tr.penilaian-total-row th:nth-child(3) {
+  width: 130px !important;
+}
+
 
 

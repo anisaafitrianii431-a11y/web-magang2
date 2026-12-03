@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Sidebar from '../components/Sidebar';
 import Navbar from '../components/Navbar';
 import api from '../services/api';
+import { splitAssessmentQuestion } from '../utils/assessmentQuestion';
 import '../App.css';
 
 const emptyForm = { pertanyaan: '', bobot: '', urutan: '' };
@@ -16,6 +17,7 @@ export default function MasterPenilaian() {
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [showInactive, setShowInactive] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -56,7 +58,10 @@ export default function MasterPenilaian() {
 
   const activeWeight = questions.filter((item) => item.aktif)
     .reduce((sum, item) => sum + Number(item.bobot || 0), 0);
+  const inactiveCount = questions.filter((item) => !item.aktif).length;
+  const visibleQuestions = showInactive ? questions : questions.filter((item) => item.aktif);
   const validWeight = Math.round(activeWeight * 100) === 10000;
+  const remainingWeight = (10000 - Math.round(activeWeight * 100)) / 100;
 
   const resetForm = () => {
     setForm(emptyForm);
@@ -135,7 +140,7 @@ export default function MasterPenilaian() {
                 <span>Pertanyaan / Aspek Penilaian</span>
                 <input className="form-control" value={form.pertanyaan} maxLength={500} required
                   onChange={(event) => setForm({ ...form, pertanyaan: event.target.value })}
-                  placeholder="Contoh: Kedisiplinan selama magang" />
+                  placeholder="Aspek — Deskripsi penilaian seperti pada PDF" />
               </label>
               <label className="form-group master-assessment-field">
                 <span>Bobot (%)</span>
@@ -156,9 +161,21 @@ export default function MasterPenilaian() {
 
           <section className="table-card">
             <div className="table-card-header" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <span>Daftar Pertanyaan Master ({questions.length})</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <span>Daftar Aspek Penilaian ({visibleQuestions.length})</span>
+                {inactiveCount > 0 && (
+                  <button
+                    type="button"
+                    className="master-assessment-edit"
+                    aria-expanded={showInactive}
+                    onClick={() => setShowInactive((visible) => !visible)}
+                  >
+                    {showInactive ? 'Sembunyikan arsip' : `Tampilkan arsip (${inactiveCount})`}
+                  </button>
+                )}
+              </div>
               <strong style={{ color: validWeight ? '#047857' : '#b91c1c' }}>
-                Total bobot aktif: {activeWeight.toFixed(2)}% {validWeight ? '✓' : '— harus 100%'}
+                Sisa bobot: {remainingWeight.toFixed(2)}% {validWeight ? '✓' : remainingWeight < 0 ? '— melebihi 100%' : '— lengkapi hingga 0.00%'}
               </strong>
             </div>
             {!validWeight && <p style={{ margin: 0, padding: '12px 16px', color: '#92400e', background: '#fffbeb' }}>
@@ -169,10 +186,22 @@ export default function MasterPenilaian() {
                 <thead><tr><th>URUTAN</th><th>PERTANYAAN</th><th>BOBOT</th><th>STATUS</th><th>AKSI</th></tr></thead>
                 <tbody>
                   {loading ? <tr><td colSpan="5" style={{ textAlign: 'center', padding: '1.5rem' }}>Memuat pertanyaan…</td></tr>
-                    : questions.length === 0 ? <tr><td colSpan="5" style={{ textAlign: 'center', padding: '1.5rem' }}>Belum ada pertanyaan master.</td></tr>
-                      : questions.map((item) => (
+                    : visibleQuestions.length === 0 ? <tr><td colSpan="5" style={{ textAlign: 'center', padding: '1.5rem' }}>Belum ada aspek penilaian aktif.</td></tr>
+                      : visibleQuestions.map((item) => (
                         <tr key={item.id}>
-                          <td>{item.urutan}</td><td>{item.pertanyaan}</td><td>{Number(item.bobot).toFixed(2)}%</td>
+                          <td>{item.urutan}</td>
+                          <td>
+                            {(() => {
+                              const { aspect, description } = splitAssessmentQuestion(item.pertanyaan);
+                              return (
+                                <>
+                                  <strong>{aspect}</strong>
+                                  {description && <span> — {description}</span>}
+                                </>
+                              );
+                            })()}
+                          </td>
+                          <td>{Number(item.bobot).toFixed(2)}%</td>
                           <td>{item.aktif ? 'Aktif' : 'Nonaktif'}</td>
                           <td>
                             <div className="master-assessment-actions">
