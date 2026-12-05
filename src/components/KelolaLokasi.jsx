@@ -1293,7 +1293,7 @@ export default function KelolaLokasi() {
                                             <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
                                                 <select
                                                     aria-label={`Pembimbing lokasi ${loc.nama_lokasi}`}
-                                                    value={loc.pembimbing_id || ""}
+                                                    value={String(loc.pembimbing_id ?? "")}
                                                     onChange={(event) => handleAssignPembimbing(loc.id, event.target.value)}
                                                     disabled={isLoadingPembimbings || assigningLocationId === loc.id}
                                                     style={{
@@ -1306,8 +1306,13 @@ export default function KelolaLokasi() {
                                                     <option value="">
                                                         {isLoadingPembimbings ? "Memuat..." : "Pilih Pembimbing"}
                                                     </option>
+                                                    {loc.pembimbing_id && !pembimbings.some((pembimbing) => String(pembimbing.id) === String(loc.pembimbing_id)) && (
+                                                        <option value={String(loc.pembimbing_id)}>
+                                                            {loc.pembimbing?.name || loc.pembimbing?.nama || "Pembimbing ditetapkan"}
+                                                        </option>
+                                                    )}
                                                     {pembimbings.map((pembimbing) => (
-                                                        <option key={pembimbing.id} value={pembimbing.id}>
+                                                        <option key={pembimbing.id} value={String(pembimbing.id)}>
                                                             {pembimbing.name || pembimbing.nama}
                                                         </option>
                                                     ))}
