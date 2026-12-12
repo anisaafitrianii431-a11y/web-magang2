@@ -82,7 +82,16 @@ export default function DaftarPemagang() {
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) {
       previewWindow.close();
-      alert(error.response?.data?.message || 'Pratinjau surat gagal dibuka. Silakan coba lagi.');
+      let message = error.response?.data?.message;
+      if (!message && error.response?.data instanceof Blob) {
+        try {
+          const responseBody = JSON.parse(await error.response.data.text());
+          message = responseBody.message;
+        } catch {
+          // Keep the generic message when the server response is not JSON.
+        }
+      }
+      alert(message || 'Pratinjau surat gagal dibuka. Silakan coba lagi.');
     } finally {
       setPreviewingLetter(false);
     }
@@ -119,6 +128,8 @@ export default function DaftarPemagang() {
             : result.email_notification?.message || 'Email penerimaan belum terkirim.';
         setAcceptanceNotice({
           emailStatus,
+          whatsappStatus: result.whatsapp_notification?.message || 'Notifikasi WhatsApp belum disiapkan.',
+          whatsappUrl: result.whatsapp_notification?.url || '',
           portalStatus: result.data?.file_surat_balasan
             ? 'Surat PDF tersedia untuk diunduh di halaman peserta.'
             : 'Surat penerimaan sedang disiapkan untuk halaman peserta.',
@@ -418,6 +429,17 @@ export default function DaftarPemagang() {
         <div role="status" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', padding: '16px 18px', borderRadius: '10px', marginBottom: '20px' }}>
           <strong>Status diterima dan surat penerimaan tersedia.</strong>
           <div style={{ marginTop: '6px', fontSize: '13px' }}>{acceptanceNotice.emailStatus}</div>
+          <div style={{ marginTop: '6px', fontSize: '13px' }}>{acceptanceNotice.whatsappStatus}</div>
+          {acceptanceNotice.whatsappUrl && (
+            <a
+              href={acceptanceNotice.whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ display: 'inline-flex', marginTop: '10px', padding: '8px 12px', borderRadius: '7px', background: '#16a34a', color: '#fff', fontSize: '13px', fontWeight: 700, textDecoration: 'none' }}
+            >
+              Buka WhatsApp untuk mengirim notifikasi
+            </a>
+          )}
           <div style={{ marginTop: '6px', fontSize: '13px' }}>{acceptanceNotice.portalStatus}</div>
         </div>
       )}
@@ -551,7 +573,7 @@ export default function DaftarPemagang() {
               textAlign: 'left',
             }}>
               <p style={{ margin: 0, fontSize: '12px', color: '#c2410c', fontWeight: '600' }}>
-                ⚠️ Tindakan ini tidak dapat dibatalkan. Semua file terkait (surat pengantar &amp; surat balasan) juga akan ikut dihapus.
+                Tindakan ini tidak dapat dibatalkan. Berkas pendaftaran akan ikut dihapus, tetapi akun peserta tetap tersimpan.
               </p>
             </div>
             <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>

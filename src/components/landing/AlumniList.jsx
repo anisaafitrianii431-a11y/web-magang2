@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { API_BASE_URL } from '../../config/api';
 import { Users, Search, GraduationCap, Calendar, Quote, Building, MessageCircle, Heart } from 'lucide-react';
 
@@ -154,9 +154,9 @@ function AlumniList() {
                 </div>
               </div>
 
-              {item.tahun_magang && (
+              {(item.periode_magang || item.tahun_magang) && (
                 <div className="alumni-badge-year">
-                  <Calendar size={13} /> {item.tahun_magang}
+                  <Calendar size={13} /> {item.periode_magang || item.tahun_magang}
                 </div>
               )}
 

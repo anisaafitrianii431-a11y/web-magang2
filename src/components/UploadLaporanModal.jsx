@@ -5,20 +5,26 @@ export default function UploadLaporanModal({ isOpen, onClose, onSubmit, isSubmit
   const [judul, setJudul] = useState('');
   const [kategori, setKategori] = useState('Individu');
   const [linkGoogleDoc, setLinkGoogleDoc] = useState('');
+  const [pdfFile, setPdfFile] = useState(null);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!judul.trim() || !linkGoogleDoc.trim()) {
-      alert('Mohon isi judul dan tautan Google Docs laporan.');
+    if (!judul.trim() || (!linkGoogleDoc.trim() && !pdfFile)) {
+      alert('Mohon isi judul serta tautan Google Docs atau unggah file PDF laporan.');
       return;
     }
 
     const formData = new FormData();
     formData.append('judul_laporan', judul.trim());
     formData.append('kategori_laporan', kategori);
-    formData.append('link_google_doc', linkGoogleDoc.trim());
+    if (linkGoogleDoc.trim()) {
+      formData.append('link_google_doc', linkGoogleDoc.trim());
+    }
+    if (pdfFile) {
+      formData.append('file_laporan_pdf', pdfFile);
+    }
 
     const saved = await onSubmit(formData);
 
@@ -27,6 +33,7 @@ export default function UploadLaporanModal({ isOpen, onClose, onSubmit, isSubmit
     setJudul('');
     setKategori('Individu');
     setLinkGoogleDoc('');
+    setPdfFile(null);
     onClose();
   };
 
@@ -159,11 +166,11 @@ export default function UploadLaporanModal({ isOpen, onClose, onSubmit, isSubmit
               </select>
             </div>
 
-            <div style={{ marginBottom: '10px' }}>
+            <div style={{ marginBottom: '14px' }}>
               <label htmlFor="link-google-doc" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
                 <Link2 size={15} color="#4f46e5" />
                 <span>Link Google Docs Laporan</span>
-                <span style={{ color: '#ef4444' }}>*</span>
+                {!pdfFile && <span style={{ color: '#ef4444' }}>*</span>}
               </label>
               <input
                 id="link-google-doc"
@@ -183,12 +190,25 @@ export default function UploadLaporanModal({ isOpen, onClose, onSubmit, isSubmit
                 placeholder="https://docs.google.com/document/d/..."
                 value={linkGoogleDoc}
                 onChange={(e) => setLinkGoogleDoc(e.target.value)}
-                required
+                required={!pdfFile}
+              />
+            </div>
+
+            <div style={{ marginBottom: '10px' }}>
+              <label htmlFor="file-laporan-pdf" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                <span>File PDF Laporan (Opsional)</span>
+              </label>
+              <input
+                id="file-laporan-pdf"
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
+                style={{ width: '100%', padding: '8px 10px', borderRadius: '10px', border: '1.5px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#ffffff' }}
               />
               <div style={{ display: 'flex', gap: '8px', marginTop: '8px', padding: '10px 12px', background: '#eff6ff', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
                 <span style={{ fontSize: '13px' }}>💡</span>
                 <span style={{ fontSize: '11.5px', color: '#1e40af', lineHeight: 1.45 }}>
-                  Pastikan akses link dokumen disetel ke <strong>"Siapa saja yang memiliki link dapat melihat/mengedit"</strong> agar pembimbing dapat memeriksa dan memberi catatan review.
+                  Jika Google Docs tidak dibagikan ke publik, Anda dapat langsung melampirkan file PDF laporan di sini agar pembimbing bisa langsung menandatangani setelah disetujui tanpa perlu mengubah pengaturan Google Docs.
                 </span>
               </div>
             </div>

@@ -1,11 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
     User,
-    Mail,
-    Phone,
-    MapPin,
-    BookOpen,
     Lock,
     Camera,
     Save,
@@ -16,8 +12,6 @@ import {
     Eye,
     EyeOff,
     X,
-    ExternalLink,
-    Maximize2,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import api from "../services/api";
@@ -107,14 +101,21 @@ export default function EditProfil() {
             } catch (err) {
                 if (!cancelled) {
                     console.error("Gagal memuat profil pengguna:", err);
-                    if (currentUser) {
+                    const storedUser = (() => {
+                        try {
+                            return JSON.parse(localStorage.getItem("user") || "null");
+                        } catch {
+                            return null;
+                        }
+                    })();
+                    if (storedUser) {
                         setFormData({
-                            nama: currentUser.name || currentUser.nama || "",
-                            email: currentUser.email || "",
-                            nim: currentUser.nim || "",
-                            no_hp: currentUser.no_hp || "",
-                            program_studi: currentUser.program_studi || "",
-                            alamat: currentUser.alamat || "",
+                            nama: storedUser.name || storedUser.nama || "",
+                            email: storedUser.email || "",
+                            nim: storedUser.nim || "",
+                            no_hp: storedUser.no_hp || "",
+                            program_studi: storedUser.program_studi || "",
+                            alamat: storedUser.alamat || "",
                             password: "",
                             password_confirmation: "",
                         });
@@ -148,7 +149,7 @@ export default function EditProfil() {
         setError("");
         setPhotoError(false);
 
-        let finalFile = file;
+        let finalFile;
         try {
             const result = await compressImageToTarget(file, {
                 targetSizeKb: 200,

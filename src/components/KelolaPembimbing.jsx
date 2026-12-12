@@ -46,7 +46,10 @@ export default function KelolaPembimbing() {
     };
 
     useEffect(() => {
-        loadPembimbings();
+        const timeoutId = window.setTimeout(() => {
+            void loadPembimbings();
+        }, 0);
+        return () => window.clearTimeout(timeoutId);
     }, []);
 
     const handleSubmit = async (event) => {

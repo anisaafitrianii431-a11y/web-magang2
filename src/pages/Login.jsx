@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import api from "../services/api";
 import { getLoginData, getRoleHome, normalizeRole } from "../utils/auth";
-import { Eye, EyeOff, GraduationCap } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 
 function Login() {
 
@@ -17,8 +17,11 @@ function Login() {
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
-        setIdentifier("");
-        setPassword("");
+        const timeoutId = window.setTimeout(() => {
+            setIdentifier("");
+            setPassword("");
+        }, 0);
+        return () => window.clearTimeout(timeoutId);
     }, []);
 
     const handleLogin = async (e) => {
@@ -52,12 +55,14 @@ function Login() {
                 try {
                     const registrationResponse = await api.get("/pendaftaran/me");
                     const registration = registrationResponse.data?.data;
-                    const isAccepted = registration?.status === "Pemagang Aktif";
+                    const regStatus = String(registration?.status || "").trim();
+                    const isAccepted = regStatus === "Pemagang Aktif";
+                    const isCompleted = ["alumni", "selesai", "selesai magang"].includes(regStatus.toLowerCase());
                     const hasDownloadedReplyLetter = Boolean(
                         registration?.file_surat_balasan && registration?.surat_balasan_diterima_at
                     );
 
-                    if (isAccepted && hasDownloadedReplyLetter) {
+                    if (isCompleted || (isAccepted && hasDownloadedReplyLetter)) {
                         navigate("/dashboard");
                     } else if (isAccepted) {
                         navigate("/surat-balasan");

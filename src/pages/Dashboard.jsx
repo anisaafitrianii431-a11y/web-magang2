@@ -10,10 +10,11 @@ import {
     Building2,
     FolderCheck,
     CheckSquare,
-    UserCheck,
     BookOpen,
     Globe,
     Star,
+    MessageSquareHeart,
+    UserCheck,
 } from "lucide-react";
 import Sidebar from "../components/Sidebar";
 import Navbar from "../components/Navbar";
@@ -95,8 +96,10 @@ function ParticipantDashboard({ user }) {
             if (cancelled) return;
 
             const failed = [];
+            let loadedStatus = "";
             if (requests[0].status === "fulfilled") {
                 const regData = requests[0].value.data?.data || null;
+                loadedStatus = String(regData?.status || "").trim().toLowerCase();
                 setRegistration(regData);
                 if (regData?.user) {
                     setCurrentUser((prev) => ({ ...prev, ...regData.user }));
@@ -121,7 +124,7 @@ function ParticipantDashboard({ user }) {
 
             if (requests[1].status === "fulfilled") {
                 setAttendance(Array.isArray(requests[1].value.data) ? requests[1].value.data : []);
-            } else {
+            } else if (!["alumni", "selesai", "selesai magang"].includes(loadedStatus) || requests[1].reason?.response?.status !== 403) {
                 failed.push("presensi");
                 console.error("Gagal memuat presensi dashboard:", requests[1].reason);
             }
@@ -162,10 +165,17 @@ function ParticipantDashboard({ user }) {
     const submittedTasks = tasks.filter((task) => Array.isArray(task.submisi) && task.submisi.length > 0).length;
     const latestReport = reports[0] || null;
     const period = registration?.periode;
-    const supervisor = registration?.pembimbing;
+    const periodStart = period?.tanggal_mulai || registration?.tanggal_mulai;
+    const periodEnd = period?.tanggal_selesai || registration?.tanggal_selesai;
     const participantCode = currentUser?.nim || currentUser?.magang?.participant_code;
     const institution = registration?.asal_instansi || currentUser?.magang?.institution;
     const periodName = period?.nama_periode || "Periode magang";
+    const supervisorName =
+        registration?.pembimbing?.name
+        || registration?.pembimbing?.nama
+        || currentUser?.pembimbing?.nama
+        || currentUser?.pembimbing?.name
+        || "Belum ditentukan";
     const photoSource = currentUser?.foto || null;
     const photoUrl = getPhotoUrl(photoSource);
     const photoError = photoSource !== null && photoErrorSource === photoSource;
@@ -198,6 +208,9 @@ function ParticipantDashboard({ user }) {
 
     const greeting = getGreeting();
     const taskCompletionRate = tasks.length ? Math.round((submittedTasks / tasks.length) * 100) : 0;
+    const isInternshipCompleted = ["alumni", "selesai", "selesai magang"].includes(
+        String(registration?.status || "").trim().toLowerCase(),
+    );
 
     return (
         <div className="layout">
@@ -258,13 +271,25 @@ function ParticipantDashboard({ user }) {
                             </div>
 
                             <div className="pd-hero-sidebar">
-                                <div className="pd-info-box">
-                                    <span className="pd-info-label">
-                                        <Calendar size={13} /> Periode Magang
-                                    </span>
-                                    <span className="pd-info-val">
-                                        {formatPeriodDate(period?.tanggal_mulai)} – {formatPeriodDate(period?.tanggal_selesai)}
-                                    </span>
+                                <div className="pd-info-box pd-info-box-split">
+                                    <div className="pd-info-item">
+                                        <span className="pd-info-label">
+                                            <Calendar size={13} /> Periode Magang
+                                        </span>
+                                        <span className="pd-info-val">
+                                            {periodStart || periodEnd
+                                                ? `${formatPeriodDate(periodStart)} – ${formatPeriodDate(periodEnd)}`
+                                                : "Belum dijadwalkan"}
+                                        </span>
+                                    </div>
+                                    <div className="pd-info-item pd-info-item-divider">
+                                        <span className="pd-info-label">
+                                            <UserCheck size={13} /> Pembimbing
+                                        </span>
+                                        <span className="pd-info-val pd-info-val-wrap" title={supervisorName}>
+                                            {supervisorName}
+                                        </span>
+                                    </div>
                                 </div>
                                 <div className="pd-hero-actions">
                                     <Link
@@ -377,7 +402,45 @@ function ParticipantDashboard({ user }) {
                         </Link>
                     </section>
 
-                    {/* 3. SURAT BALASAN NOTIFICATION BANNER */}
+                    {/* 3. BANNER KESAN & PESAN (HANYA SETELAH SELESAI MAGANG / ALUMNI) */}
+                    {isInternshipCompleted && (
+                        <section
+                            className="pd-letter-banner"
+                            style={{
+                                marginBottom: "18px",
+                                background: "linear-gradient(135deg, #eef2ff 0%, #f5f3ff 100%)",
+                                borderColor: "#c7d2fe",
+                            }}
+                        >
+                            <div className="pd-letter-left">
+                                <div
+                                    className="pd-letter-icon-box"
+                                    style={{ background: "#4f46e5", color: "#ffffff" }}
+                                >
+                                    <MessageSquareHeart size={24} />
+                                </div>
+                                <div className="pd-letter-text">
+                                    <h4>
+                                        Masa Magang Anda Telah Selesai
+                                        <span className="pd-stat-badge green">Menu Alumni Terbuka</span>
+                                    </h4>
+                                    <p>
+                                        Anda sekarang dapat mengisi Kesan &amp; Pesan selama melaksanakan magang untuk ditampilkan pada Direktori Alumni.
+                                    </p>
+                                </div>
+                            </div>
+                            <Link
+                                to="/kesan-pesan"
+                                className="pd-btn-download"
+                                style={{ textDecoration: "none", background: "#4f46e5" }}
+                            >
+                                <MessageSquareHeart size={15} />
+                                Isi Kesan &amp; Pesan
+                            </Link>
+                        </section>
+                    )}
+
+                    {/* 4. SURAT BALASAN NOTIFICATION BANNER */}
                     <section className="pd-letter-banner">
                         <div className="pd-letter-left">
                             <div className="pd-letter-icon-box">

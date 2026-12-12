@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { API_BASE_URL } from '../../config/api';
 import ProfilKantor from './ProfilKantor';
 import AlumniList from './AlumniList';
@@ -7,7 +7,7 @@ import ListKomentar from './ListKomentar';
 import FormKomentar from './FormKomentar';
 import { ArrowRight, LayoutDashboard } from 'lucide-react';
 
-function BerandaPage({ token, user, onOpenAuth, activeSection, setActiveSection, onSelectAktivitas, onGoToDashboard }) {
+function BerandaPage({ token, user, onOpenAuth, setActiveSection, onSelectAktivitas, onGoToDashboard }) {
   const [berandaData, setBerandaData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

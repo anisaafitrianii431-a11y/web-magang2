@@ -6,6 +6,7 @@ import KelolaLokasi from "./components/KelolaLokasi";
 import KelolaPembimbing from "./components/KelolaPembimbing";
 import KelolaPeriode from "./components/KelolaPeriode";
 import KelolaAkunPeserta from "./pages/KelolaAkunPeserta";
+import KelolaPeserta from "./pages/admin/KelolaPeserta";
 import LandingPageManagement from "./pages/admin/LandingPageManagement";
 import LandingPage from "./pages/LandingPage";
 import Login from "./pages/Login";
@@ -19,6 +20,7 @@ import Peserta from "./pages/Peserta";
 import FormPendaftaran from "./pages/pemagang/FromPendaftaran";
 import Riwayat from "./pages/Riwayat";
 import Logbook from "./pages/Logbook";
+import KesanPesan from "./pages/KesanPesan";
 import Ulasan from "./pages/Ulasan";
 import SuratBalasan from "./pages/SuratBalasan";
 import Tugas from "./pages/Tugas";
@@ -59,6 +61,7 @@ function App() {
                 <Route path="/periode" element={<ProtectedRoute allowedRole={["admin", "pembimbing"]}><Periode /></ProtectedRoute>} />
                 <Route path="/riwayat" element={<ProtectedRoute allowedRole={["admin", "pembimbing", "pemagang"]}><Riwayat /></ProtectedRoute>} />
                 <Route path="/logbook" element={<ProtectedRoute allowedRole={["admin", "pembimbing", "pemagang"]}><Logbook /></ProtectedRoute>} />
+                <Route path="/kesan-pesan" element={<ProtectedRoute allowedRole="pemagang"><KesanPesan /></ProtectedRoute>} />
                 <Route path="/ulasan" element={<ProtectedRoute allowedRole={["admin", "pembimbing", "pemagang"]}><Ulasan /></ProtectedRoute>} />
                 <Route path="/akun-peserta" element={<ProtectedRoute allowedRole="admin"><Navigate to="/admin/akun-peserta" replace /></ProtectedRoute>} />
                 <Route path="/kelola-pembimbing" element={<ProtectedRoute allowedRole="admin"><Navigate to="/admin/pembimbing" replace /></ProtectedRoute>} />
@@ -87,6 +90,7 @@ function App() {
                     <Route index element={<Navigate to="/admin/dashboard" replace />} />
                     <Route path="dashboard" element={<AdminDashboard />} />
                     <Route path="pendaftaran" element={<DaftarPemagang />} />
+                    <Route path="peserta" element={<KelolaPeserta />} />
                     <Route path="periode" element={<KelolaPeriode />} />
                     <Route path="pembimbing" element={<KelolaPembimbing />} />
                     <Route path="lokasi" element={<KelolaLokasi />} />

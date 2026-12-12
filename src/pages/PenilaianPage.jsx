@@ -68,9 +68,8 @@ function hasCompletedAssessment(penilaian) {
 }
 
 function isReportReadyForAssessment(participant) {
-  return ['disetujui', 'selesai'].includes(
-    String(participant?.laporan?.status_laporan || '').toLowerCase()
-  );
+  if (!participant?.laporan) return false;
+  return String(participant.laporan.status_laporan || '').trim().toLowerCase() !== 'revisi';
 }
 
 function getApiError(error) {
@@ -153,20 +152,23 @@ export default function PenilaianPage({ onSubmit, isSaving, submitError }) {
 
   useEffect(() => {
     const reportId = location.state?.id_laporan;
-    if (!reportId || loading) return;
+    if (!reportId || loading) return undefined;
 
     const participant = participants.find((item) => (
       String(item.laporan?.id_laporan) === String(reportId)
       && String(item.user_id) === String(location.state?.id_peserta)
     ));
-    if (participant && isReportReadyForAssessment(participant)) {
-      setSelectedParticipant(participant);
-      setScores(getInitialScores(participant.penilaian, criteria));
-      setFormError('');
-    } else {
-      setLoadError('Laporan belum ditemukan atau belum disetujui untuk dinilai.');
-    }
-    navigate(location.pathname, { replace: true, state: null });
+    const timeoutId = window.setTimeout(() => {
+      if (participant && isReportReadyForAssessment(participant)) {
+        setSelectedParticipant(participant);
+        setScores(getInitialScores(participant.penilaian, criteria));
+        setFormError('');
+      } else {
+        setLoadError('Laporan belum ditemukan atau belum disetujui untuk dinilai.');
+      }
+      navigate(location.pathname, { replace: true, state: null });
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
   }, [location.pathname, location.state, loading, participants, criteria, navigate]);
 
   const handleDownloadPdf = async (participant) => {
@@ -382,8 +384,10 @@ export default function PenilaianPage({ onSubmit, isSaving, submitError }) {
                           onClick={() => openAssessment(participant)}
                           disabled={!isReportReadyForAssessment(participant)}
                           title={isReportReadyForAssessment(participant)
-                            ? 'Buka penilaian laporan yang sudah disetujui'
-                            : 'Laporan harus disetujui pembimbing sebelum dinilai'}
+                            ? 'Buka penilaian laporan peserta'
+                            : participant.laporan
+                              ? 'Laporan berstatus revisi — tunggu perbaikan peserta'
+                              : 'Peserta belum mengumpulkan laporan'}
                           style={{
                             padding: 0,
                             border: 0,
@@ -398,7 +402,9 @@ export default function PenilaianPage({ onSubmit, isSaving, submitError }) {
                         </button>
                         <div className="cell-subtitle">{participant.asal_instansi || participant.email}</div>
                         {!isReportReadyForAssessment(participant) && (
-                          <div style={{ fontSize: '11px', color: '#b45309', marginTop: '3px' }}>Menunggu laporan disetujui</div>
+                          <div style={{ fontSize: '11px', color: '#b45309', marginTop: '3px' }}>
+                            {participant.laporan ? 'Menunggu perbaikan revisi' : 'Belum mengumpulkan laporan'}
+                          </div>
                         )}
                       </td>
                       <td>
@@ -485,7 +491,7 @@ export default function PenilaianPage({ onSubmit, isSaving, submitError }) {
                       const weightedScore = !hasScore
                         ? null
                         : Math.round(numericScore * Number(criterion.bobot)) / 100;
-                      const { aspect, description } = splitAspectDescription(criterion.pertanyaan);
+                      const { aspect, description } = splitAssessmentQuestion(criterion.pertanyaan);
                       return (
                         <tr key={criterion.id}>
                           <td>{index + 1}</td>

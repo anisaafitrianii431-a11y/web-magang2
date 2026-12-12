@@ -1,4 +1,3 @@
-import React from 'react';
 import ListAktivitas from './ListAktivitas';
 import { Activity } from 'lucide-react';
 

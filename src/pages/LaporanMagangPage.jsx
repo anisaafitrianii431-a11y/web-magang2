@@ -12,7 +12,6 @@ import {
   Edit3,
   Trash2,
   Plus,
-  ExternalLink,
   FileCheck
 } from 'lucide-react';
 
@@ -368,7 +367,7 @@ export default function LaporanMagangPage({
                   const statusLabel = item.status_laporan === 'Disetujui'
                     ? 'Siap Dinilai'
                     : getNormalizedStatus(item.status_laporan);
-                  const isFinalPdfStatusEnabled = ['disetujui', 'selesai'].includes(s);
+                  const isFinalPdfStatusEnabled = true;
 
                   return (
                     <tr key={item.id_laporan}>

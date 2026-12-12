@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { API_BASE_URL } from '../../config/api';
-import { Send, Lock, Star, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Send, Lock } from 'lucide-react';
 
 function FormKomentar({ onCommentAdded, onOpenAuth }) {
   const [rating, setRating] = useState(5);

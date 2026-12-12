@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { jsPDF } from "jspdf";
 import { Calendar, FileText, Download, X } from "lucide-react";
@@ -57,13 +57,9 @@ function Absensi() {
             return null;
         }
     });
-    const [photoError, setPhotoError] = useState(false);
+    const [failedPhotoUrl, setFailedPhotoUrl] = useState("");
     const [participant, setParticipant] = useState(null);
     const [registration, setRegistration] = useState(null);
-
-    useEffect(() => {
-        setPhotoError(false);
-    }, [currentUser?.foto, participant?.foto]);
     const [data, setData] = useState(null);
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
@@ -103,7 +99,7 @@ function Absensi() {
     const recapEndDate = customPeriodRange.end || registeredPeriodEnd || fallbackMonthEnd;
     const isCustomRangeActive = Boolean(customPeriodRange.start || customPeriodRange.end);
 
-    const loadAttendanceHistory = async () => {
+    const loadAttendanceHistory = useCallback(async () => {
         try {
             const role = currentUser?.role?.toLowerCase() || "";
             const isSupervisorOrAdmin = role === "admin" || role === "pembimbing";
@@ -114,7 +110,7 @@ function Absensi() {
         } catch (err) {
             console.error("Gagal memuat riwayat presensi peserta:", err);
         }
-    };
+    }, [currentUser]);
 
     const monthlyRecords = useMemo(() => {
         return attendanceHistory.filter((item) => String(item.tanggal || "").startsWith(selectedMonth));
@@ -402,12 +398,6 @@ function Absensi() {
     const [userCoords, setUserCoords] = useState(null);
     const [locationLoading, setLocationLoading] = useState(true);
     const [locationError, setLocationError] = useState("");
-    const [locationStatus, setLocationStatus] = useState({
-        hasOffices: false,
-        isWithinRadius: false,
-        closestOffice: null,
-        distance: null,
-    });
 
     const mapContainerRef = useRef(null);
     const mapInstanceRef = useRef(null);
@@ -513,7 +503,7 @@ function Absensi() {
     // Load attendance policy
     const loadAttendancePolicy = async () => {
         try {
-            const res = await api.get("/pengaturan-absensi"); x``
+            const res = await api.get("/pengaturan-absensi");
             if (res.data?.data) {
                 setPolicy(res.data.data);
             }
@@ -599,18 +589,21 @@ function Absensi() {
             }
         };
 
-        void loadProfile();
-        void loadOfficeLocations();
-        void loadAttendancePolicy();
-        void loadAttendanceHistory();
-        detectLocation();
+        const initTimeoutId = window.setTimeout(() => {
+            void loadProfile();
+            void loadOfficeLocations();
+            void loadAttendancePolicy();
+            void loadAttendanceHistory();
+            detectLocation();
+        }, 0);
 
         const timer = setInterval(() => setClock(new Date()), 1000);
         return () => {
             cancelled = true;
+            window.clearTimeout(initTimeoutId);
             clearInterval(timer);
         };
-    }, []);
+    }, [loadAttendanceHistory]);
 
     useEffect(() => {
         if (profileLoading || !participant || data) return;
@@ -646,25 +639,23 @@ function Absensi() {
     }, [data, participant, profileLoading]);
 
     // Calculate geofence distance whenever userCoords or offices change
-    useEffect(() => {
+    const locationStatus = useMemo(() => {
         if (offices.length === 0) {
-            setLocationStatus({
+            return {
                 hasOffices: false,
                 isWithinRadius: true,
                 closestOffice: null,
                 distance: null,
-            });
-            return;
+            };
         }
 
         if (!userCoords) {
-            setLocationStatus({
+            return {
                 hasOffices: true,
                 isWithinRadius: true,
                 closestOffice: offices[0] || null,
                 distance: null,
-            });
-            return;
+            };
         }
 
         let minDistance = Infinity;
@@ -694,12 +685,12 @@ function Absensi() {
 
         const targetOffice = matchedOffice || closest;
 
-        setLocationStatus({
+        return {
             hasOffices: true,
             isWithinRadius: true,
             closestOffice: targetOffice,
             distance: Math.round(minDistance),
-        });
+        };
     }, [userCoords, offices]);
 
     // Render / update Leaflet mini map
@@ -710,9 +701,6 @@ function Absensi() {
 
         const userLat = userCoords.latitude;
         const userLng = userCoords.longitude;
-        const officeLat = Number(locationStatus.closestOffice.latitude);
-        const officeLng = Number(locationStatus.closestOffice.longitude);
-        const radius = Number(locationStatus.closestOffice.radius_meter) || 100;
 
         if (mapInstanceRef.current) {
             mapInstanceRef.current.remove();
@@ -822,7 +810,7 @@ function Absensi() {
                 mapInstanceRef.current = null;
             }
         };
-    }, [userCoords, locationStatus.closestOffice]);
+    }, [userCoords, locationStatus.closestOffice, offices]);
 
     const submitAttendance = async (type) => {
         if (!participant) {
@@ -912,6 +900,7 @@ function Absensi() {
         (isZoom && policy.require_zoom_proof && !zoomFile);
 
     const photoUrl = getPhotoUrl(currentUser?.foto || participant?.foto);
+    const photoError = Boolean(photoUrl) && failedPhotoUrl === photoUrl;
 
     return (
         <div className="layout" style={{ background: "#f8fafc", minHeight: "100vh" }}>
@@ -949,7 +938,7 @@ function Absensi() {
                                                 e.currentTarget.dataset.triedRelative = "true";
                                                 e.currentTarget.src = relativeUrl;
                                             } else {
-                                                setPhotoError(true);
+                                                setFailedPhotoUrl(photoUrl);
                                             }
                                         }}
                                     />

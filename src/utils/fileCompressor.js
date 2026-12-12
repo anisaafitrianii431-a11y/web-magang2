@@ -458,3 +458,231 @@ export async function optimizeDocx(file, options = {}) {
     };
   }
 }
+
+function buildVideoResult(originalFile, nextFile) {
+  const savedPercent = originalFile.size > 0
+    ? Math.max(0, Math.round((1 - nextFile.size / originalFile.size) * 100))
+    : 0;
+
+  return {
+    file: nextFile,
+    originalSize: originalFile.size,
+    compressedSize: nextFile.size,
+    isUnderTarget: nextFile.size <= originalFile.size,
+    originalSizeFormatted: formatFileSize(originalFile.size),
+    compressedSizeFormatted: formatFileSize(nextFile.size),
+    savedPercent,
+  };
+}
+
+function pickSupportedVideoRecorderFormat() {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return null;
+  }
+  const candidates = [
+    { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4', type: 'video/mp4' },
+    { mimeType: 'video/mp4', ext: 'mp4', type: 'video/mp4' },
+    { mimeType: 'video/webm;codecs=vp9,opus', ext: 'webm', type: 'video/webm' },
+    { mimeType: 'video/webm;codecs=vp8,opus', ext: 'webm', type: 'video/webm' },
+    { mimeType: 'video/webm', ext: 'webm', type: 'video/webm' },
+  ];
+  return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate.mimeType)) || null;
+}
+
+/**
+ * Kompresi video di sisi browser (downscale ke maks. 720p & batasi bitrate)
+ * agar penggunaan penyimpanan server jauh lebih hemat.
+ */
+export async function compressVideo(file, options = {}) {
+  const {
+    maxWidth = 1280,
+    maxHeight = 720,
+    videoBitsPerSecond = 800_000,
+    audioBitsPerSecond = 64_000,
+    fps = 24,
+    skipBelowMb = 2,
+    onProgress,
+    signal,
+  } = options;
+
+  const format = pickSupportedVideoRecorderFormat();
+  if (!format || typeof document === 'undefined' || signal?.aborted) {
+    return buildVideoResult(file, file);
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  video.src = objectUrl;
+  video.playsInline = true;
+  video.preload = 'auto';
+
+  let audioCtx = null;
+  let combinedStream = null;
+  let drawIntervalId = null;
+
+  const cleanup = () => {
+    if (drawIntervalId) {
+      window.clearInterval(drawIntervalId);
+      drawIntervalId = null;
+    }
+    try {
+      video.pause();
+    } catch {
+      // Ignore pause errors during cleanup
+    }
+    if (combinedStream) {
+      combinedStream.getTracks().forEach((track) => track.stop());
+      combinedStream = null;
+    }
+    if (audioCtx) {
+      audioCtx.close().catch(() => {});
+      audioCtx = null;
+    }
+    video.removeAttribute('src');
+    video.load();
+    URL.revokeObjectURL(objectUrl);
+  };
+
+  try {
+    await new Promise((resolve, reject) => {
+      const onAbort = () => reject(new Error('ABORTED'));
+      signal?.addEventListener('abort', onAbort, { once: true });
+      video.onloadedmetadata = () => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      video.onerror = () => {
+        signal?.removeEventListener('abort', onAbort);
+        reject(new Error('Gagal memuat metadata video.'));
+      };
+    });
+
+    const sourceWidth = video.videoWidth || maxWidth;
+    const sourceHeight = video.videoHeight || maxHeight;
+    const scale = Math.min(1, maxWidth / sourceWidth, maxHeight / sourceHeight);
+    const targetWidth = Math.max(2, Math.round(sourceWidth * scale) & ~1);
+    const targetHeight = Math.max(2, Math.round(sourceHeight * scale) & ~1);
+
+    const minSizeToCompress = skipBelowMb * 1024 * 1024;
+    if (file.size <= minSizeToCompress && scale === 1) {
+      cleanup();
+      return buildVideoResult(file, file);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx || typeof canvas.captureStream !== 'function') {
+      cleanup();
+      return buildVideoResult(file, file);
+    }
+
+    const canvasStream = canvas.captureStream(fps);
+    combinedStream = new MediaStream(canvasStream.getVideoTracks());
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      try {
+        audioCtx = new AudioCtx();
+        const source = audioCtx.createMediaElementSource(video);
+        const destination = audioCtx.createMediaStreamDestination();
+        source.connect(destination);
+        destination.stream.getAudioTracks().forEach((track) => combinedStream.addTrack(track));
+      } catch {
+        // Video tanpa audio atau AudioContext diblokir -> lanjut video saja
+      }
+    }
+
+    const chunks = [];
+    const recorder = new MediaRecorder(combinedStream, {
+      mimeType: format.mimeType,
+      videoBitsPerSecond,
+      audioBitsPerSecond,
+    });
+
+    const compressedBlob = await new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (err, blob = null) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        if (err) reject(err);
+        else resolve(blob);
+      };
+
+      const onAbort = () => {
+        try {
+          if (recorder.state !== 'inactive') recorder.stop();
+        } catch {
+          // Ignore stop error on abort
+        }
+        finish(new Error('ABORTED'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) {
+          chunks.push(event.data);
+        }
+      };
+
+      recorder.onerror = () => finish(new Error('Gagal merekam hasil kompresi video.'));
+      recorder.onstop = () => {
+        if (signal?.aborted) {
+          finish(new Error('ABORTED'));
+          return;
+        }
+        finish(null, new Blob(chunks, { type: format.type }));
+      };
+
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      const drawFrame = () => {
+        if (signal?.aborted) return;
+        ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
+        if (duration > 0 && typeof onProgress === 'function') {
+          onProgress(Math.min(99, Math.round((video.currentTime / duration) * 100)));
+        }
+      };
+
+      video.onended = () => {
+        drawFrame();
+        if (typeof onProgress === 'function') onProgress(100);
+        if (drawIntervalId) {
+          window.clearInterval(drawIntervalId);
+          drawIntervalId = null;
+        }
+        if (recorder.state !== 'inactive') {
+          recorder.stop();
+        }
+      };
+
+      video.onerror = () => finish(new Error('Pemutaran video gagal saat kompresi.'));
+
+      recorder.start(500);
+      drawFrame();
+      drawIntervalId = window.setInterval(drawFrame, Math.round(1000 / fps));
+      video.play().catch((err) => finish(err));
+    });
+
+    cleanup();
+
+    if (!compressedBlob || compressedBlob.size <= 1024 || compressedBlob.size >= file.size) {
+      return buildVideoResult(file, file);
+    }
+
+    const baseName = file.name.replace(/\.[^.]+$/, '');
+    const compressedFile = new File([compressedBlob], `${baseName}.${format.ext}`, {
+      type: format.type,
+      lastModified: Date.now(),
+    });
+
+    return buildVideoResult(file, compressedFile);
+  } catch (err) {
+    cleanup();
+    if (err?.message !== 'ABORTED') {
+      console.warn('Kompresi video gagal, menggunakan berkas asli:', err);
+    }
+    return buildVideoResult(file, file);
+  }
+}

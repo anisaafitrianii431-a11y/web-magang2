@@ -1,6 +1,3 @@
-import React from 'react';
-import { GraduationCap, Heart, ShieldCheck } from 'lucide-react';
-
 function Footer() {
   return (
     <footer className="main-footer">

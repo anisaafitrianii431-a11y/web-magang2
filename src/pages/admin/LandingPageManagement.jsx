@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import api from "../../services/api";
 import { API_BASE_URL } from "../../config/api";
-import { getYouTubeVideoId } from "../../utils/youtube";
+import { compressVideo, formatFileSize } from "../../utils/fileCompressor";
+import { getYouTubeEmbedUrl, getYouTubeVideoId } from "../../utils/youtube";
 import "./LandingPageManagement.css";
 
 const getErrorMessage = (error, fallback) => {
@@ -49,14 +50,6 @@ const emptyProfile = {
     email: "",
     telepon: "",
     instagram: "",
-};
-
-const emptyAlumni = {
-    nama: "",
-    asal_instansi: "",
-    jurusan: "",
-    periode_magang: "",
-    kesan_pesan: "",
 };
 
 const emptyAktivitas = {
@@ -95,10 +88,16 @@ function LandingPageManagement() {
     const [fotoFile, setFotoFile] = useState(null);
     const [removeFoto, setRemoveFoto] = useState(false);
     const [fotoPreview, setFotoPreview] = useState("");
+    const [videoFile, setVideoFile] = useState(null);
     const [videoUrl, setVideoUrl] = useState("");
     const [removeVideo, setRemoveVideo] = useState(false);
     const [videoPreview, setVideoPreview] = useState("");
+    const [compressingVideo, setCompressingVideo] = useState(false);
+    const [videoCompressionProgress, setVideoCompressionProgress] = useState(0);
+    const [videoCompressionInfo, setVideoCompressionInfo] = useState("");
     const fotoInputRef = useRef(null);
+    const videoInputRef = useRef(null);
+    const videoAbortRef = useRef(null);
 
     const loadData = useCallback(async () => {
         setLoading(true);
@@ -125,6 +124,11 @@ function LandingPageManagement() {
     }, [loadData]);
 
     const openForm = (type, item = null) => {
+        videoAbortRef.current?.abort();
+        videoAbortRef.current = null;
+        setCompressingVideo(false);
+        setVideoCompressionProgress(0);
+        setVideoCompressionInfo("");
         setNotice("");
         setError("");
         setEditingId(item?.id ?? null);
@@ -132,10 +136,10 @@ function LandingPageManagement() {
         setFotoFile(null);
         setRemoveFoto(false);
         setFotoPreview("");
+        setVideoFile(null);
         setRemoveVideo(false);
         setVideoPreview("");
         if (type === "profil") setForm({ ...emptyProfile, ...(item || {}) });
-        if (type === "alumni") setForm({ ...emptyAlumni, ...(item || {}) });
         if (type === "aktivitas") {
             setForm({
                 ...emptyAktivitas,
@@ -165,12 +169,18 @@ function LandingPageManagement() {
     };
 
     const closeForm = () => {
+        videoAbortRef.current?.abort();
+        videoAbortRef.current = null;
+        setCompressingVideo(false);
+        setVideoCompressionProgress(0);
+        setVideoCompressionInfo("");
         setFormType("");
         setEditingId(null);
         setForm({});
         setFotoFile(null);
         setRemoveFoto(false);
         setFotoPreview("");
+        setVideoFile(null);
         setVideoUrl("");
         setRemoveVideo(false);
         setVideoPreview("");
@@ -184,16 +194,19 @@ function LandingPageManagement() {
             if (formType === "profil") {
                 await api.put("/admin/landing-page/profil", form);
                 window.dispatchEvent(new CustomEvent("company-profile-updated", { detail: form }));
-            } else if (formType === "alumni") {
-                const path = editingId
-                    ? `/admin/landing-page/alumni/${editingId}`
-                    : "/admin/landing-page/alumni";
-                await api[editingId ? "put" : "post"](path, form);
             } else if (formType === "aktivitas") {
                 const path = editingId
                     ? `/admin/landing-page/aktivitas/${editingId}`
                     : "/admin/landing-page/aktivitas";
                 const trimmedVideoUrl = videoUrl.trim();
+                const normalizedVideoUrl = trimmedVideoUrl && !/^https?:\/\//i.test(trimmedVideoUrl)
+                    ? `https://${trimmedVideoUrl}`
+                    : trimmedVideoUrl;
+                if (normalizedVideoUrl && !getYouTubeVideoId(normalizedVideoUrl)) {
+                    setError("Link YouTube tidak valid. Gunakan tautan youtube.com atau youtu.be.");
+                    setSaving(false);
+                    return;
+                }
                 const aktivitasData = {
                     judul: form.judul,
                     deskripsi: form.deskripsi,
@@ -203,14 +216,15 @@ function LandingPageManagement() {
                     status: form.status,
                 };
 
-                if (fotoFile || removeFoto) {
+                if (fotoFile || videoFile || removeFoto || removeVideo) {
                     const formData = new FormData();
                     Object.entries(aktivitasData).forEach(([key, val]) => {
                         if (val !== null && val !== undefined) formData.append(key, val);
                     });
                     if (fotoFile) formData.append("foto", fotoFile);
                     else if (editingId && removeFoto) formData.append("foto", "");
-                    if (trimmedVideoUrl) formData.append("video", trimmedVideoUrl);
+                    if (videoFile) formData.append("video", videoFile);
+                    else if (normalizedVideoUrl) formData.append("video", normalizedVideoUrl);
                     else if (editingId && removeVideo) formData.append("video", "");
 
                     if (editingId) formData.append("_method", "PUT");
@@ -220,9 +234,9 @@ function LandingPageManagement() {
                 } else {
                     await api[editingId ? "put" : "post"](path, {
                         ...aktivitasData,
-                        ...(trimmedVideoUrl ? { video: trimmedVideoUrl } : {}),
+                        ...(normalizedVideoUrl ? { video: normalizedVideoUrl } : {}),
                         ...(removeFoto ? { foto: null } : {}),
-                        ...(!trimmedVideoUrl && editingId && removeVideo ? { video: null } : {}),
+                        ...(!normalizedVideoUrl && editingId && removeVideo ? { video: null } : {}),
                     });
                 }
             }
@@ -259,6 +273,21 @@ function LandingPageManagement() {
         }
     };
 
+    const toggleAlumniVisibility = async (alumni) => {
+        setError("");
+        setNotice("");
+        const currentStatus = alumni.status || "published";
+        try {
+            await api.patch(`/admin/landing-page/alumni/${alumni.id}/status`, {
+                status: currentStatus === "published" ? "hidden" : "published",
+            });
+            setNotice("Status tampilan alumni berhasil diperbarui.");
+            await loadData();
+        } catch (requestError) {
+            setError(getErrorMessage(requestError, "Gagal mengubah status tampilan alumni."));
+        }
+    };
+
     const toggleReview = async (review) => {
         setError("");
         setNotice("");
@@ -275,7 +304,7 @@ function LandingPageManagement() {
 
     const profile = data.profil_kantor;
     const counts = {
-        alumni: data.alumni_magang.length,
+        alumni: data.alumni_magang.filter((item) => (item.status || "published") === "published").length,
         aktivitas: data.aktivitas_magang.length,
         reviews: data.komentar_aplikasi.filter((item) => item.status === "published").length,
     };
@@ -331,7 +360,7 @@ function LandingPageManagement() {
                     >
                         <Icon size={17} />
                         {label}
-                        {id !== "profil" && <span>{id === "alumni" ? counts.alumni : id === "aktivitas" ? counts.aktivitas : data.komentar_aplikasi.length}</span>}
+                        {id !== "profil" && <span>{id === "alumni" ? data.alumni_magang.length : id === "aktivitas" ? counts.aktivitas : data.komentar_aplikasi.length}</span>}
                     </button>
                 ))}
             </div>
@@ -371,18 +400,35 @@ function LandingPageManagement() {
                     {activeTab === "alumni" && (
                         <DataSection
                             title="Alumni magang"
-                            description="Cerita dan pengalaman peserta yang ditampilkan di halaman publik."
+                            description="Data alumni berasal dari input kesan & pesan peserta. Admin dapat menyembunyikan atau menghapus data alumni."
                             icon={Users}
-                            addLabel="Tambah alumni"
-                            onAdd={() => openForm("alumni")}
                             empty="Belum ada data alumni."
                         >
-                            {data.alumni_magang.map((item) => (
-                                <article className="landing-admin-record" key={item.id}>
-                                    <div className="landing-admin-record-main"><strong>{item.nama}</strong><span>{item.jurusan} · {item.asal_instansi} · {item.periode_magang}</span><p>{item.kesan_pesan}</p></div>
-                                    <RecordActions onEdit={() => openForm("alumni", item)} onDelete={() => deleteRecord("alumni", item)} />
-                                </article>
-                            ))}
+                            {data.alumni_magang.map((item) => {
+                                const isPublished = (item.status || "published") === "published";
+                                return (
+                                    <article className="landing-admin-record" key={item.id}>
+                                        <div className="landing-admin-record-main">
+                                            <strong>
+                                                {item.nama}{" "}
+                                                <span className={`landing-admin-status ${isPublished ? "published" : ""}`}>
+                                                    {isPublished ? "Tayang" : "Disembunyikan"}
+                                                </span>
+                                            </strong>
+                                            <span>{item.jurusan} · {item.asal_instansi} · {item.periode_magang}</span>
+                                            <p>{item.kesan_pesan}</p>
+                                        </div>
+                                        <div className="landing-admin-actions">
+                                            <button className="landing-admin-button secondary" type="button" onClick={() => toggleAlumniVisibility(item)}>
+                                                {isPublished ? "Sembunyikan" : "Tayangkan"}
+                                            </button>
+                                            <button className="landing-admin-icon-button danger" type="button" aria-label="Hapus alumni" onClick={() => deleteRecord("alumni", item)}>
+                                                <Trash2 size={16} />
+                                            </button>
+                                        </div>
+                                    </article>
+                                );
+                            })}
                         </DataSection>
                     )}
 
@@ -493,7 +539,7 @@ function LandingPageManagement() {
                 <div className="landing-admin-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeForm(); }}>
                     <form className="landing-admin-modal" onSubmit={saveForm} role="dialog" aria-modal="true" aria-labelledby="landing-admin-modal-title">
                         <div className="landing-admin-modal-heading">
-                            <div><h3 id="landing-admin-modal-title">{formType === "profil" ? "Profil perusahaan" : `${editingId ? "Edit" : "Tambah"} ${formType === "alumni" ? "alumni" : "aktivitas"}`}</h3><p>Isi informasi yang akan disimpan untuk halaman publik.</p></div>
+                            <div><h3 id="landing-admin-modal-title">{formType === "profil" ? "Profil perusahaan" : `${editingId ? "Edit" : "Tambah"} aktivitas`}</h3><p>Isi informasi yang akan disimpan untuk halaman publik.</p></div>
                             <button className="landing-admin-icon-button" type="button" aria-label="Tutup" onClick={closeForm}><X size={18} /></button>
                         </div>
                         <div className="landing-admin-form-grid">
@@ -509,15 +555,6 @@ function LandingPageManagement() {
                                     <FormField label="Email" name="email" value={form.email} onChange={setForm} type="email" />
                                     <FormField label="Telepon" name="telepon" value={form.telepon} onChange={setForm} />
                                     <FormField label="Instagram" name="instagram" value={form.instagram} onChange={setForm} />
-                                </>
-                            )}
-                            {formType === "alumni" && (
-                                <>
-                                    <FormField label="Nama" name="nama" value={form.nama} onChange={setForm} required />
-                                    <FormField label="Asal instansi" name="asal_instansi" value={form.asal_instansi} onChange={setForm} required />
-                                    <FormField label="Jurusan" name="jurusan" value={form.jurusan} onChange={setForm} required />
-                                    <FormField label="Periode magang" name="periode_magang" value={form.periode_magang} onChange={setForm} required />
-                                    <FormField label="Kesan dan pesan" name="kesan_pesan" value={form.kesan_pesan} onChange={setForm} required wide multiline />
                                 </>
                             )}
                             {formType === "aktivitas" && (
@@ -589,58 +626,188 @@ function LandingPageManagement() {
                                         )}
                                     </div>
 
-                                    {/* Video aktivitas menggunakan tautan YouTube saja. */}
+                                    {/* Input Link YouTube & Unggah File Video Kegiatan */}
                                     <label className="landing-admin-field wide">
                                         <span>Link Video YouTube Kegiatan (Opsional)</span>
                                         <input
-                                            type="url"
+                                            type="text"
                                             placeholder="https://www.youtube.com/watch?v=... atau https://youtu.be/..."
                                             value={videoUrl}
                                             onChange={(e) => {
                                                 const nextUrl = e.target.value;
                                                 setVideoUrl(nextUrl);
                                                 if (nextUrl.trim()) {
+                                                    videoAbortRef.current?.abort();
+                                                    videoAbortRef.current = null;
+                                                    setCompressingVideo(false);
+                                                    setVideoCompressionProgress(0);
+                                                    setVideoCompressionInfo("");
+                                                    setVideoFile(null);
                                                     setVideoPreview("");
                                                     setRemoveVideo(false);
+                                                    if (videoInputRef.current) videoInputRef.current.value = "";
                                                 } else if (editingId && form.video) {
                                                     setRemoveVideo(true);
                                                 }
                                             }}
                                         />
-                                        <small>Video tampil di bagian Aktivitas landing page, diputar senyap saat terlihat, dan suaranya dapat dinyalakan dari kontrol YouTube.</small>
+                                        <small>Tempel tautan YouTube di atas atau unggah file video di bawah.</small>
                                     </label>
 
                                     <div className="landing-admin-field wide landing-admin-foto-field" style={{ marginTop: "14px" }}>
-                                        <span>{videoPreview ? "Video lama tersimpan" : "Pratinjau video"}</span>
-                                        {videoPreview ? (
-                                            <div className="landing-admin-foto-preview-wrap">
-                                                <video
-                                                    className="landing-admin-video-preview"
-                                                    src={videoPreview}
-                                                    controls
-                                                    preload="metadata"
-                                                />
-                                                <div className="landing-admin-foto-preview-actions">
-                                                    <button
-                                                        type="button"
-                                                        className="landing-admin-icon-button danger"
-                                                        aria-label="Hapus video"
-                                                        onClick={() => {
-                                                            setRemoveVideo(Boolean(editingId && form.video));
-                                                            setVideoPreview("");
-                                                        }}
-                                                    >
-                                                        <X size={16} />
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <div className="landing-admin-video-note">
-                                                <Video size={28} />
-                                                <span>Gunakan tautan YouTube di atas</span>
-                                                <small>Video tampil senyap di bagian Aktivitas.</small>
-                                            </div>
-                                        )}
+                                        <span>{videoPreview ? "Pratinjau video tersimpan" : "Unggah File Video Kegiatan (Opsional)"}</span>
+                                        <input
+                                            ref={videoInputRef}
+                                            id="landing-admin-video"
+                                            type="file"
+                                            accept="video/mp4,video/webm,video/ogg,video/quicktime"
+                                            style={{ display: "none" }}
+                                            onChange={async (e) => {
+                                                const file = e.target.files?.[0];
+                                                if (!file) return;
+                                                videoAbortRef.current?.abort();
+                                                const controller = new AbortController();
+                                                videoAbortRef.current = controller;
+                                                setVideoUrl("");
+                                                setRemoveVideo(false);
+                                                setCompressingVideo(true);
+                                                setVideoCompressionProgress(0);
+                                                setVideoCompressionInfo("");
+                                                setError("");
+
+                                                try {
+                                                    const result = await compressVideo(file, {
+                                                        maxWidth: 1280,
+                                                        maxHeight: 720,
+                                                        videoBitsPerSecond: 800_000,
+                                                        audioBitsPerSecond: 64_000,
+                                                        onProgress: (percent) => setVideoCompressionProgress(percent),
+                                                        signal: controller.signal,
+                                                    });
+                                                    const nextFile = result.file || file;
+                                                    setVideoFile(nextFile);
+                                                    setVideoPreview(URL.createObjectURL(nextFile));
+                                                    setVideoCompressionInfo(
+                                                        nextFile.size < file.size
+                                                            ? `Dikompresi: ${formatFileSize(file.size)} → ${formatFileSize(nextFile.size)} (-${result.savedPercent}%)`
+                                                            : `Ukuran: ${formatFileSize(nextFile.size)}`
+                                                    );
+                                                } catch {
+                                                    setVideoFile(file);
+                                                    setVideoPreview(URL.createObjectURL(file));
+                                                    setVideoCompressionInfo(`Ukuran: ${formatFileSize(file.size)}`);
+                                                } finally {
+                                                    if (videoAbortRef.current === controller) {
+                                                        videoAbortRef.current = null;
+                                                    }
+                                                    setCompressingVideo(false);
+                                                    setVideoCompressionProgress(0);
+                                                }
+                                            }}
+                                        />
+                                        {(() => {
+                                            const raw = videoUrl.trim();
+                                            const normalized = raw && !/^https?:\/\//i.test(raw) ? `https://${raw}` : raw;
+                                            const ytEmbedUrl = normalized ? getYouTubeEmbedUrl(normalized, { autoplay: false }) : "";
+
+                                            if (compressingVideo) {
+                                                return (
+                                                    <div className="landing-admin-video-note">
+                                                        <Video size={28} />
+                                                        <span>Mengompresi video... {videoCompressionProgress}%</span>
+                                                        <small>Menurunkan resolusi dan bitrate agar lebih hemat penyimpanan.</small>
+                                                        <button
+                                                            type="button"
+                                                            className="landing-admin-button secondary"
+                                                            style={{ marginTop: "6px" }}
+                                                            onClick={() => videoAbortRef.current?.abort()}
+                                                        >
+                                                            Lewati kompresi
+                                                        </button>
+                                                    </div>
+                                                );
+                                            }
+
+                                            if (ytEmbedUrl) {
+                                                return (
+                                                    <div className="landing-admin-foto-preview-wrap">
+                                                        <iframe
+                                                            src={ytEmbedUrl}
+                                                            title="Pratinjau video YouTube"
+                                                            allow="encrypted-media; picture-in-picture"
+                                                            allowFullScreen
+                                                            style={{ display: "block", width: "100%", aspectRatio: "16 / 9", border: 0 }}
+                                                        />
+                                                        <div className="landing-admin-foto-preview-actions">
+                                                            <button
+                                                                type="button"
+                                                                className="landing-admin-icon-button danger"
+                                                                aria-label="Hapus link YouTube"
+                                                                onClick={() => {
+                                                                    setVideoUrl("");
+                                                                    setRemoveVideo(Boolean(editingId && form.video));
+                                                                }}
+                                                            >
+                                                                <X size={16} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            }
+
+                                            if (videoPreview) {
+                                                return (
+                                                    <div className="landing-admin-foto-preview-wrap">
+                                                        <video
+                                                            className="landing-admin-video-preview"
+                                                            src={videoPreview}
+                                                            controls
+                                                            preload="metadata"
+                                                        />
+                                                        {videoCompressionInfo && (
+                                                            <small style={{ display: "block", padding: "8px 12px 0", color: "#0f766e", fontWeight: 600 }}>
+                                                                {videoCompressionInfo}
+                                                            </small>
+                                                        )}
+                                                        <div className="landing-admin-foto-preview-actions">
+                                                            <button
+                                                                type="button"
+                                                                className="landing-admin-button secondary"
+                                                                onClick={() => videoInputRef.current?.click()}
+                                                            >
+                                                                <Video size={15} /> Ganti video
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="landing-admin-icon-button danger"
+                                                                aria-label="Hapus video"
+                                                                onClick={() => {
+                                                                    setVideoFile(null);
+                                                                    setRemoveVideo(Boolean(editingId && form.video));
+                                                                    setVideoPreview("");
+                                                                    setVideoCompressionInfo("");
+                                                                    if (videoInputRef.current) videoInputRef.current.value = "";
+                                                                }}
+                                                            >
+                                                                <X size={16} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            }
+
+                                            return (
+                                                <button
+                                                    type="button"
+                                                    className="landing-admin-foto-upload-btn"
+                                                    onClick={() => videoInputRef.current?.click()}
+                                                >
+                                                    <Video size={28} />
+                                                    <span>Klik untuk unggah video kegiatan</span>
+                                                    <small>Format MP4, WebM, MOV – otomatis dikompresi agar hemat penyimpanan</small>
+                                                </button>
+                                            );
+                                        })()}
                                     </div>
 
                                 </>
@@ -649,7 +816,7 @@ function LandingPageManagement() {
                         {error && <div className="landing-admin-alert is-error">{error}</div>}
                         <div className="landing-admin-modal-actions">
                             <button className="landing-admin-button secondary" type="button" onClick={closeForm}>Batal</button>
-                            <button className="landing-admin-button primary" type="submit" disabled={saving}><Save size={16} />{saving ? "Menyimpan..." : "Simpan"}</button>
+                            <button className="landing-admin-button primary" type="submit" disabled={saving || compressingVideo}><Save size={16} />{saving ? "Menyimpan..." : compressingVideo ? "Mengompresi..." : "Simpan"}</button>
                         </div>
                     </form>
                 </div>
@@ -672,15 +839,6 @@ function DataSection({ title, description, icon: Icon, addLabel, onAdd, empty, c
             </div>
             {(isEmpty !== undefined ? !isEmpty : (Array.isArray(children) ? children.length > 0 : Boolean(children))) ? <div className="landing-admin-record-list">{children}</div> : <div className="landing-admin-empty">{empty}</div>}
         </>
-    );
-}
-
-function RecordActions({ onEdit, onDelete }) {
-    return (
-        <div className="landing-admin-actions">
-            <button className="landing-admin-icon-button" type="button" aria-label="Edit" onClick={onEdit}><Pencil size={16} /></button>
-            <button className="landing-admin-icon-button danger" type="button" aria-label="Hapus" onClick={onDelete}><Trash2 size={16} /></button>
-        </div>
     );
 }
 

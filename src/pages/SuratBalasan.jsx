@@ -20,8 +20,7 @@ import {
   AlertCircle,
   FileCheck,
   Check,
-  Mail,
-  MapPin
+  Mail
 } from "lucide-react";
 
 export default function SuratBalasan() {

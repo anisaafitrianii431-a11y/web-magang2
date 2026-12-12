@@ -7,6 +7,7 @@ import {
     CalendarDays,
     FolderCheck,
     Globe,
+    GraduationCap,
     Users,
     CalendarRange,
     UserCheck,
@@ -15,6 +16,7 @@ import {
     Sliders,
     Award,
     BookOpen,
+    MessageSquareHeart,
     LogOut,
     ChevronRight,
 } from "lucide-react";
@@ -34,6 +36,7 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
     const [jamMasuk, setJamMasuk] = useState("08:00");
     const [jamPulang, setJamPulang] = useState("17:00");
     const [jadwalError, setJadwalError] = useState("");
+    const [isInternshipCompleted, setIsInternshipCompleted] = useState(false);
     const [currentUser, setCurrentUser] = useState(() => {
         try {
             return JSON.parse(localStorage.getItem("user") || "null");
@@ -41,11 +44,7 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
             return null;
         }
     });
-    const [photoError, setPhotoError] = useState(false);
-
-    useEffect(() => {
-        setPhotoError(false);
-    }, [currentUser?.foto]);
+    const [failedPhotoUrl, setFailedPhotoUrl] = useState("");
 
     useEffect(() => {
         const handleProfileUpdated = (event) => {
@@ -68,6 +67,7 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
             { to: "/admin/dashboard", label: "Dashboard Admin", icon: LayoutDashboard },
             { to: "/admin/landing-page", label: "Landing Page", icon: Globe },
             { to: "/admin/pendaftaran", label: "Pendaftaran Magang", icon: Users },
+            { to: "/admin/peserta", label: "Kelola Peserta", icon: GraduationCap },
             { to: "/admin/periode", label: "Kelola Periode", icon: CalendarRange },
             { to: "/admin/pembimbing", label: "Kelola Pembimbing", icon: UserCheck },
             { to: "/admin/lokasi", label: "Lokasi Absensi", icon: MapPin },
@@ -93,6 +93,9 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
                 { to: "/logbook", label: "Logbook Harian", icon: BookOpen },
                 { to: "/tugas", label: "Tugas Magang", icon: CheckSquare },
                 { to: "/laporan", label: "Laporan Magang", icon: FolderCheck },
+                ...(isInternshipCompleted
+                    ? [{ to: "/kesan-pesan", label: "Kesan & Pesan", icon: MessageSquareHeart }]
+                    : []),
             ];
 
     useEffect(() => {
@@ -120,6 +123,20 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
                 }
             });
 
+        if (isParticipant) {
+            api.get("/pendaftaran/me")
+                .then((response) => {
+                    if (cancelled) return;
+                    const regStatus = String(response.data?.data?.status || "").trim().toLowerCase();
+                    setIsInternshipCompleted(["alumni", "selesai", "selesai magang"].includes(regStatus));
+                })
+                .catch(() => {
+                    if (!cancelled) {
+                        setIsInternshipCompleted(false);
+                    }
+                });
+        }
+
         return () => {
             cancelled = true;
             window.removeEventListener("attendance-schedule-updated", handleScheduleUpdated);
@@ -144,6 +161,7 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
     };
 
     const photoUrl = getPhotoUrl(currentUser?.foto);
+    const photoError = Boolean(photoUrl) && failedPhotoUrl === photoUrl;
     const userInitial = String(currentUser?.name || currentUser?.nama || roleLabel || "P")
         .trim()
         .charAt(0)
@@ -229,7 +247,7 @@ function Sidebar({ onLogout: onLogoutOverride } = {}) {
                                                 e.currentTarget.dataset.triedRelative = "true";
                                                 e.currentTarget.src = relativeUrl;
                                             } else {
-                                                setPhotoError(true);
+                                                setFailedPhotoUrl(photoUrl);
                                             }
                                         }}
                                     />

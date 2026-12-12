@@ -1068,6 +1068,62 @@ export default function FormPendaftaran() {
                   </div>
                 )}
 
+                {myRegistration.status === 'Alumni' && (
+                  <div style={{
+                    background: 'linear-gradient(180deg, #eef2ff 0%, #ffffff 100%)',
+                    border: '1.5px solid #c7d2fe',
+                    padding: '28px',
+                    borderRadius: '18px',
+                    boxShadow: '0 8px 24px -4px rgba(79, 70, 229, 0.14)'
+                  }}>
+                    <div style={{ display: 'inline-block', background: '#e0e7ff', color: '#3730a3', padding: '3px 12px', borderRadius: '12px', fontSize: '11px', fontWeight: '800', marginBottom: '8px' }}>
+                      STATUS: ALUMNI (MAGANG SELESAI)
+                    </div>
+                    <h3 style={{ margin: '0 0 6px', color: '#1e1b4b', fontSize: '19px', fontWeight: '800' }}>
+                      Masa Magang Anda Telah Selesai
+                    </h3>
+                    <p style={{ margin: '0 0 16px', color: '#475569', fontSize: '13.5px', lineHeight: '1.6' }}>
+                      Terima kasih telah mengikuti program magang. Sekarang Anda dapat membuka dashboard alumni dan mengisi Kesan &amp; Pesan.
+                    </p>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                      <Link
+                        to="/kesan-pesan"
+                        style={{
+                          padding: '10px 18px',
+                          borderRadius: '10px',
+                          border: 'none',
+                          background: '#4f46e5',
+                          color: '#ffffff',
+                          fontWeight: 700,
+                          fontSize: '13.5px',
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center'
+                        }}
+                      >
+                        Isi Kesan &amp; Pesan
+                      </Link>
+                      <Link
+                        to="/dashboard"
+                        style={{
+                          padding: '10px 18px',
+                          borderRadius: '10px',
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          color: '#334155',
+                          fontWeight: 700,
+                          fontSize: '13.5px',
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center'
+                        }}
+                      >
+                        Buka Dashboard
+                      </Link>
+                    </div>
+                  </div>
+                )}
+
               </div>
 
               {/* KOLOM KANAN: KARTU RANGKUMAN BERKAS & IDENTITAS CALON PEMAGANG */}

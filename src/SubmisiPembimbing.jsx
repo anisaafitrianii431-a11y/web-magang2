@@ -43,7 +43,10 @@ function SubmisiPembimbing({ tugasId }) {
   }, [tugasId]);
 
   useEffect(() => {
-    muat();
+    const timeoutId = window.setTimeout(() => {
+      void muat();
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
   }, [muat]);
 
   // Isian form: yang sedang diketik, atau nilai yang sudah tersimpan
