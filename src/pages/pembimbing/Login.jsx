@@ -10,8 +10,11 @@ export default function LoginPage() {
     const navigate = useNavigate();
 
     useEffect(() => {
-        setEmail('');
-        setPassword('');
+        const timeoutId = window.setTimeout(() => {
+            setEmail('');
+            setPassword('');
+        }, 0);
+        return () => window.clearTimeout(timeoutId);
     }, []);
 
     const handleLogin = async (e) => {

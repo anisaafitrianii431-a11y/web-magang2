@@ -10,31 +10,35 @@ function ListKomentar({ refreshTrigger }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError('');
-    fetch(`${API_BASE_URL}/komentar`, {
-      headers: { 'Accept': 'application/json' },
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error(`Server merespons dengan status ${res.status}.`);
-        return res.json();
+    const timeoutId = window.setTimeout(() => {
+      setLoading(true);
+      setError('');
+      fetch(`${API_BASE_URL}/komentar`, {
+        headers: { 'Accept': 'application/json' },
+        signal: controller.signal,
       })
-      .then(result => {
-        setKomentarList(Array.isArray(result.data) ? result.data : []);
-        setAvgRating(result.avg_rating ?? 5.0);
-      })
-      .catch(err => {
-        if (err.name === 'AbortError') return;
-        console.error('Error fetching komentar:', err);
-        setKomentarList([]);
-        setError('Ulasan belum dapat dimuat. Silakan coba lagi nanti.');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-
-    return () => controller.abort();
+        .then((res) => {
+          if (!res.ok) throw new Error(`Server merespons dengan status ${res.status}.`);
+          return res.json();
+        })
+        .then(result => {
+          setKomentarList(Array.isArray(result.data) ? result.data : []);
+          setAvgRating(result.avg_rating ?? 5.0);
+        })
+        .catch(err => {
+          if (err.name === 'AbortError') return;
+          console.error('Error fetching komentar:', err);
+          setKomentarList([]);
+          setError('Ulasan belum dapat dimuat. Silakan coba lagi nanti.');
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    }, 0);
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
   }, [refreshTrigger]);
 
   return (

@@ -3,6 +3,32 @@ import { X, Download, FileText, AlertCircle, Calendar, User } from 'lucide-react
 import api from '../services/api';
 import StatusBadge from './StatusBadge';
 
+function formatDateTime(value) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value);
+  return parsed.toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+async function extractApiError(error, fallbackMessage) {
+  const data = error?.response?.data;
+  if (data instanceof Blob) {
+    try {
+      const parsed = JSON.parse(await data.text());
+      if (parsed?.message) return parsed.message;
+    } catch {
+      // Ignore non-JSON blob error body and fall back below.
+    }
+  }
+  return data?.message || error?.message || fallbackMessage;
+}
+
 export default function DetailModal({ isOpen, onClose, laporan, canModerate = false, showStatus = true, onSubmitStatus, onOpenFinalize, onOpenAssessment, isSavingStatus = false, statusError = '' }) {
   const [isDownloading, setIsDownloading] = useState(false);
   const [isPreviewing, setIsPreviewing] = useState(false);
@@ -10,17 +36,25 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
   const previewRef = useRef(null);
   const modalContentRef = useRef(null);
   const [downloadError, setDownloadError] = useState('');
+  const [statusNotice, setStatusNotice] = useState('');
   const [selectedStatus, setSelectedStatus] = useState(laporan?.status_laporan || 'Menunggu Review');
   const [catatanRevisi, setCatatanRevisi] = useState(laporan?.catatan_revisi || '');
   const [reviewValidationError, setReviewValidationError] = useState('');
   const googleDocLink = laporan?.riwayat_revisi?.find((revision) => revision.link_google_doc)?.link_google_doc
     || laporan?.link_google_doc;
-  const isApproved = ['disetujui', 'selesai'].includes(String(laporan?.status_laporan || '').toLowerCase());
+  const isRevisi = String(laporan?.status_laporan || '').trim().toLowerCase() === 'revisi';
+  const canSign = canModerate && Boolean(onOpenFinalize);
+  const canAssess = canModerate && !isRevisi && Boolean(onOpenAssessment);
 
   useEffect(() => {
-    setSelectedStatus(laporan?.status_laporan || 'Menunggu Review');
-    setCatatanRevisi(laporan?.catatan_revisi || '');
-    setReviewValidationError('');
+    const timeoutId = window.setTimeout(() => {
+      setSelectedStatus(laporan?.status_laporan || 'Menunggu Review');
+      setCatatanRevisi(laporan?.catatan_revisi || '');
+      setReviewValidationError('');
+      setDownloadError('');
+      setStatusNotice('');
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
   }, [laporan?.id_laporan, laporan?.status_laporan, laporan?.catatan_revisi]);
 
   useEffect(() => {
@@ -60,16 +94,23 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(fileUrl), 30000);
     } catch (error) {
-      setDownloadError(error.response?.data?.message || fallbackMessage);
+      setDownloadError(await extractApiError(error, fallbackMessage));
     } finally {
       setIsDownloading(false);
     }
   };
 
   const handleDownloadSource = () => {
-    const urls = [`/v1/laporan-magang/${laporan.id_laporan}/download?source=1`];
+    const urls = [];
+    if (laporan.file_laporan_pdf) {
+      urls.push(`/v1/laporan-magang/${laporan.id_laporan}/download?source=1`);
+    }
     if (laporan.link_google_doc || laporan.riwayat_revisi?.some((revision) => revision.link_google_doc)) {
       urls.push(`/v1/laporan-magang/${laporan.id_laporan}/google-doc-pdf`);
+    }
+    if (urls.length === 0) {
+      setDownloadError('Berkas laporan belum tersedia untuk diunduh.');
+      return undefined;
     }
     const filename = laporan.file_laporan_pdf?.split('/').pop() || `laporan-${laporan.id_laporan}.pdf`;
     return downloadPdf(urls, filename, 'Dokumen laporan gagal diunduh.');
@@ -102,7 +143,7 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
       });
       setPreviewUrl(URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' })));
     } catch (error) {
-      setDownloadError(error.response?.data?.message || 'PDF final gagal dimuat.');
+      setDownloadError(await extractApiError(error, 'PDF final gagal dimuat.'));
     } finally {
       setIsPreviewing(false);
     }
@@ -115,7 +156,11 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
       return;
     }
     setReviewValidationError('');
-    await onSubmitStatus(laporan.id_laporan, selectedStatus, catatanRevisi);
+    setStatusNotice('');
+    const saved = await onSubmitStatus(laporan.id_laporan, selectedStatus, catatanRevisi);
+    if (saved) {
+      setStatusNotice('Status laporan berhasil disimpan.');
+    }
   };
 
   return (
@@ -201,7 +246,7 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
               <span>{laporan.nama_peserta || 'Peserta Magang'}</span>
               <span>•</span>
               <Calendar size={13} color="#94a3b8" />
-              <span>Submit: {laporan.tgl_submit || '—'}</span>
+              <span>Submit: {formatDateTime(laporan.tgl_submit)}</span>
             </div>
           </div>
 
@@ -244,6 +289,11 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
               </button>
             </div>
             {downloadError && <p role="alert" style={{ color: '#b91c1c', fontSize: '12px', marginBottom: 0 }}>{downloadError}</p>}
+            {!laporan.file_laporan_pdf && googleDocLink && (
+              <p style={{ color: '#64748b', fontSize: '11.5px', margin: '8px 0 0', lineHeight: 1.45 }}>
+                Jika tombol Unduh gagal karena dokumen Google Docs privat, klik <strong>Buka dokumen Google Docs/Drive</strong> atau langsung tekan <strong>Tanda Tangan &amp; Stempel</strong> untuk memilih file PDF dari perangkat.
+              </p>
+            )}
           </div>
 
           {/* PDF final section is always shown so every report detail has the same layout. */}
@@ -269,7 +319,7 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                   <Download size={13} />
                   <span>{isDownloading ? 'Mengunduh...' : 'Unduh PDF Final'}</span>
                 </button>
-                {canModerate && isApproved && onOpenFinalize && (
+                {canSign && (
                   <button
                     type="button"
                     onClick={() => onOpenFinalize(laporan)}
@@ -278,7 +328,7 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                     Perbarui Tanda Tangan
                   </button>
                 )}
-                {canModerate && isApproved && onOpenAssessment && (
+                {canAssess && (
                   <button
                     type="button"
                     onClick={() => onOpenAssessment(laporan)}
@@ -290,7 +340,7 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
               </div>
               : <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 <p style={{ margin: 0, color: '#166534', fontSize: '12px' }}>PDF final belum tersedia.</p>
-                {canModerate && isApproved && onOpenFinalize && (
+                {canSign && (
                   <button
                     type="button"
                     onClick={() => onOpenFinalize(laporan)}
@@ -299,7 +349,7 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                     Tanda Tangan &amp; Stempel
                   </button>
                 )}
-                {canModerate && isApproved && onOpenAssessment && (
+                {canAssess && (
                   <button
                     type="button"
                     onClick={() => onOpenAssessment(laporan)}
@@ -374,7 +424,7 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                         {rev.link_google_doc}
                       </a>
                     </div>
-                    <span style={{ fontSize: '11px', color: '#94a3b8' }}>{rev.tanggal_revisi}</span>
+                    <span style={{ fontSize: '11px', color: '#94a3b8', flexShrink: 0, marginLeft: '12px' }}>{formatDateTime(rev.tanggal_revisi)}</span>
                   </div>
                 ))}
               </div>
@@ -390,7 +440,15 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
                     HASIL EVALUASI PEMBIMBING:
                   </span>
                   <div style={{ fontSize: '20px', fontWeight: 800, color: '#065f46', marginTop: '4px' }}>
-                    {laporan.poin_nilai || (laporan.penilaian && laporan.penilaian[0] ? laporan.penilaian[0].poin_nilai : 'A (Sangat Baik)')}
+                    {(() => {
+                      const rawScore = laporan.nilai_laporan ?? laporan.penilaian?.[0]?.nilai_akhir;
+                      const predicate = laporan.poin_nilai || laporan.penilaian?.[0]?.poin_nilai || '';
+                      if (rawScore !== null && rawScore !== undefined && rawScore !== '') {
+                        const formatted = Number.isInteger(Number(rawScore)) ? String(rawScore) : Number(rawScore).toFixed(2);
+                        return predicate ? `${formatted} — ${predicate}` : formatted;
+                      }
+                      return predicate || 'Sudah Dinilai';
+                    })()}
                   </div>
                   {laporan.penilaian && laporan.penilaian[0]?.catatan && (
                     <div style={{ fontSize: '12px', color: '#047857', marginTop: '4px' }}>
@@ -446,6 +504,7 @@ export default function DetailModal({ isOpen, onClose, laporan, canModerate = fa
               )}
               {reviewValidationError && <p role="alert" style={{ color: '#b91c1c', fontSize: '12px', marginTop: '6px' }}>{reviewValidationError}</p>}
               {statusError && <p role="alert" style={{ color: '#b91c1c', fontSize: '12px', marginTop: '6px' }}>{statusError}</p>}
+              {statusNotice && <p role="status" style={{ color: '#15803d', fontSize: '12px', fontWeight: 600, marginTop: '6px', marginBottom: 0 }}>{statusNotice}</p>}
             </div>
           )}
         </div>

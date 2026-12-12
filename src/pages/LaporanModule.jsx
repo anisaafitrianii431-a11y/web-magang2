@@ -166,9 +166,15 @@ function LaporanModule() {
     setFinalizationError('');
 
     try {
-      await api.post(`${laporanEndpoint}/${selectedLaporan.id_laporan}/final-pdf`, file, {
+      const response = await api.post(`${laporanEndpoint}/${selectedLaporan.id_laporan}/final-pdf`, file, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
+      const updatedReport = response.data?.data;
+      if (updatedReport) {
+        setSelectedLaporan((item) => item?.id_laporan === updatedReport.id_laporan
+          ? { ...item, ...updatedReport }
+          : item);
+      }
       await fetchLaporan();
       return true;
     } catch (error) {

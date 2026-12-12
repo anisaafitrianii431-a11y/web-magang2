@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MessageCircle } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
 
@@ -6,7 +6,7 @@ import { API_BASE_URL } from '../../config/api';
  * Utility function to convert raw phone string from Company Profile DB (e.g. "0812-3456-7890")
  * into valid WhatsApp international format ("6281234567890").
  */
-export const formatWhatsAppNumber = (phone) => {
+const formatWhatsAppNumber = (phone) => {
   if (!phone) return '';
   let cleaned = phone.replace(/[^0-9]/g, '');
   if (cleaned.startsWith('0')) {

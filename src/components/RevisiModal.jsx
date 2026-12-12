@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { X, Send, AlertCircle, FileEdit, Link2 } from 'lucide-react';
+import { X, Send, AlertCircle, FileEdit } from 'lucide-react';
 
 export default function RevisiModal({ isOpen, onClose, laporan, onSubmit, isSubmitting, submitError }) {
   const [linkDoc, setLinkDoc] = useState('');
@@ -7,9 +7,13 @@ export default function RevisiModal({ isOpen, onClose, laporan, onSubmit, isSubm
 
   useEffect(() => {
     if (!isOpen) {
-      setLinkDoc('');
-      setValidationError('');
+      const timeoutId = window.setTimeout(() => {
+        setLinkDoc('');
+        setValidationError('');
+      }, 0);
+      return () => window.clearTimeout(timeoutId);
     }
+    return undefined;
   }, [isOpen]);
 
   useEffect(() => {

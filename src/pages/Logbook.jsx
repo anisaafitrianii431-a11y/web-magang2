@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { jsPDF } from "jspdf";
 import {
     BookOpen,
@@ -27,7 +27,7 @@ import api from "../services/api";
 import { applyKopToPdfPage, KOP_BOTTOM_SAFE_MARGIN, KOP_TOP_SAFE_Y, loadKopDataUrl } from "../utils/kopSurat";
 import { API_BASE_URL } from "../config/api";
 import { getStoredUser, normalizeRole } from "../utils/auth";
-import { compressImageToTarget, formatFileSize } from "../utils/fileCompressor";
+import { compressImageToTarget, compressVideo, formatFileSize } from "../utils/fileCompressor";
 
 const KATEGORI_OPTIONS = [
     "Teknis",
@@ -120,6 +120,10 @@ export default function Logbook() {
     const [photoPreview, setPhotoPreview] = useState("");
     const [photoInfo, setPhotoInfo] = useState("");
     const [videoPreview, setVideoPreview] = useState("");
+    const [videoInfo, setVideoInfo] = useState("");
+    const [compressingVideo, setCompressingVideo] = useState(false);
+    const [videoProgress, setVideoProgress] = useState(0);
+    const videoAbortRef = useRef(null);
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState("");
 
@@ -149,9 +153,14 @@ export default function Logbook() {
     }, []);
 
     useEffect(() => {
-        void loadLogbooks();
+        const timeoutId = window.setTimeout(() => {
+            void loadLogbooks();
+        }, 0);
         const timer = setInterval(() => setClock(new Date()), 1000);
-        return () => clearInterval(timer);
+        return () => {
+            window.clearTimeout(timeoutId);
+            clearInterval(timer);
+        };
     }, [loadLogbooks]);
 
     const participantsList = useMemo(() => {
@@ -224,16 +233,25 @@ export default function Logbook() {
     }, [scopedByMonthAndParticipant, categoryFilter, statusFilter, searchQuery]);
 
     const openCreateModal = () => {
+        videoAbortRef.current?.abort();
+        videoAbortRef.current = null;
+        setCompressingVideo(false);
+        setVideoProgress(0);
         setEditingItem(null);
         setForm({ ...emptyForm, tanggal: getTodayStr() });
         setPhotoPreview("");
         setPhotoInfo("");
         setVideoPreview("");
+        setVideoInfo("");
         setFormError("");
         setFormOpen(true);
     };
 
     const openEditModal = (item) => {
+        videoAbortRef.current?.abort();
+        videoAbortRef.current = null;
+        setCompressingVideo(false);
+        setVideoProgress(0);
         setEditingItem(item);
         setForm({
             tanggal: String(item.tanggal || getTodayStr()).slice(0, 10),
@@ -251,6 +269,7 @@ export default function Logbook() {
         setPhotoPreview(item.foto_url ? getPhotoUrl(item.foto_url) : "");
         setPhotoInfo("");
         setVideoPreview(item.video_url ? getPhotoUrl(item.video_url) : "");
+        setVideoInfo("");
         setFormError("");
         setFormOpen(true);
     };
@@ -280,20 +299,57 @@ export default function Logbook() {
         }
     };
 
-    const handleVideoChange = (e) => {
+    const handleVideoChange = async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
         if (!file.type.startsWith("video/")) {
             setFormError("File video kegiatan harus berupa video (MP4, WEBM, MOV, AVI).");
             return;
         }
-        if (file.size > 15 * 1024 * 1024) {
-            setFormError("Ukuran file video maksimal 15 MB. Untuk video panjang, gunakan Link URL Video.");
-            return;
-        }
+        videoAbortRef.current?.abort();
+        const controller = new AbortController();
+        videoAbortRef.current = controller;
         setFormError("");
-        setForm((prev) => ({ ...prev, video_kegiatan: file, remove_video: false }));
-        setVideoPreview(URL.createObjectURL(file));
+        setVideoInfo("");
+        setCompressingVideo(true);
+        setVideoProgress(0);
+
+        try {
+            const result = await compressVideo(file, {
+                maxWidth: 1280,
+                maxHeight: 720,
+                videoBitsPerSecond: 800_000,
+                audioBitsPerSecond: 64_000,
+                onProgress: (percent) => setVideoProgress(percent),
+                signal: controller.signal,
+            });
+            const nextFile = result.file || file;
+            if (nextFile.size > 15 * 1024 * 1024) {
+                setFormError("Ukuran file video setelah dikompresi masih melebihi 15 MB. Gunakan Link URL Video.");
+                return;
+            }
+            setForm((prev) => ({ ...prev, video_kegiatan: nextFile, remove_video: false }));
+            setVideoPreview(URL.createObjectURL(nextFile));
+            setVideoInfo(
+                nextFile.size < file.size
+                    ? `Dikompresi: ${formatFileSize(file.size)} → ${formatFileSize(nextFile.size)} (-${result.savedPercent}%)`
+                    : `Ukuran: ${formatFileSize(nextFile.size)}`
+            );
+        } catch {
+            if (file.size > 15 * 1024 * 1024) {
+                setFormError("Ukuran file video maksimal 15 MB. Untuk video panjang, gunakan Link URL Video.");
+                return;
+            }
+            setForm((prev) => ({ ...prev, video_kegiatan: file, remove_video: false }));
+            setVideoPreview(URL.createObjectURL(file));
+            setVideoInfo(`Ukuran: ${formatFileSize(file.size)}`);
+        } finally {
+            if (videoAbortRef.current === controller) {
+                videoAbortRef.current = null;
+            }
+            setCompressingVideo(false);
+            setVideoProgress(0);
+        }
     };
 
     const handleSaveForm = async (e) => {
@@ -304,6 +360,10 @@ export default function Logbook() {
         }
         if (form.jam_mulai && form.jam_selesai && form.jam_selesai <= form.jam_mulai) {
             setFormError("Jam selesai harus lebih akhir daripada jam mulai.");
+            return;
+        }
+        if (!String(form.kategori || "").trim()) {
+            setFormError("Kategori kegiatan wajib diisi.");
             return;
         }
         setSaving(true);
@@ -1261,17 +1321,15 @@ export default function Logbook() {
                                         <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#334155", marginBottom: "5px" }}>
                                             Kategori Kegiatan
                                         </label>
-                                        <select
+                                        <input
+                                            type="text"
                                             required
+                                            maxLength={50}
+                                            placeholder="Contoh: Teknis, Rapat / Diskusi, Desain UI, Dokumentasi"
                                             value={form.kategori}
                                             onChange={(e) => setForm((p) => ({ ...p, kategori: e.target.value }))}
                                             style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "13.5px", boxSizing: "border-box", background: "#ffffff" }}
-                                        >
-                                            <option value="">Pilih kategori kegiatan</option>
-                                            {KATEGORI_OPTIONS.map((category) => (
-                                                <option key={category} value={category}>{category}</option>
-                                            ))}
-                                        </select>
+                                        />
                                     </div>
 
                                     <div>
@@ -1308,8 +1366,19 @@ export default function Logbook() {
                                         </label>
                                         <input type="file" accept="video/mp4,video/webm,video/quicktime,video/x-msvideo,video/*" onChange={handleVideoChange} style={{ fontSize: "12.5px" }} />
                                         <small style={{ display: "block", marginTop: "4px", fontSize: "11.5px", color: "#64748b" }}>
-                                            Format: MP4, WEBM, MOV, atau AVI (maksimal 15 MB). Untuk video panjang, gunakan Link URL Video di bawah.
+                                            {compressingVideo
+                                                ? `Mengompresi video... ${videoProgress}%`
+                                                : videoInfo || "Format: MP4, WEBM, MOV, atau AVI. Video otomatis dikompresi (maks. 15 MB) agar hemat penyimpanan."}
                                         </small>
+                                        {compressingVideo && (
+                                            <button
+                                                type="button"
+                                                onClick={() => videoAbortRef.current?.abort()}
+                                                style={{ marginTop: "4px", fontSize: "11.5px", color: "#4f46e5", background: "none", border: "none", padding: 0, cursor: "pointer", fontWeight: 600 }}
+                                            >
+                                                Lewati kompresi
+                                            </button>
+                                        )}
                                         {videoPreview && (
                                             <div style={{ marginTop: "8px", display: "flex", alignItems: "center", gap: "10px" }}>
                                                 <video
@@ -1321,6 +1390,7 @@ export default function Logbook() {
                                                     type="button"
                                                     onClick={() => {
                                                         setVideoPreview("");
+                                                        setVideoInfo("");
                                                         setForm((p) => ({ ...p, video_kegiatan: null, remove_video: true }));
                                                     }}
                                                     style={{ fontSize: "12px", color: "#dc2626", background: "none", border: "none", cursor: "pointer", fontWeight: 600 }}
@@ -1380,17 +1450,20 @@ export default function Logbook() {
                                     <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>
                                         <button
                                             type="button"
-                                            onClick={() => setFormOpen(false)}
+                                            onClick={() => {
+                                                videoAbortRef.current?.abort();
+                                                setFormOpen(false);
+                                            }}
                                             style={{ padding: "9px 16px", borderRadius: "9px", border: "1px solid #cbd5e1", background: "#ffffff", color: "#475569", fontWeight: 650, cursor: "pointer" }}
                                         >
                                             Batal
                                         </button>
                                         <button
                                             type="submit"
-                                            disabled={saving}
-                                            style={{ padding: "9px 18px", borderRadius: "9px", border: "none", background: "#4f46e5", color: "#ffffff", fontWeight: 700, cursor: saving ? "wait" : "pointer" }}
+                                            disabled={saving || compressingVideo}
+                                            style={{ padding: "9px 18px", borderRadius: "9px", border: "none", background: "#4f46e5", color: "#ffffff", fontWeight: 700, cursor: (saving || compressingVideo) ? "wait" : "pointer", opacity: (saving || compressingVideo) ? 0.7 : 1 }}
                                         >
-                                            {saving ? "Menyimpan..." : editingItem ? "Simpan Perubahan" : "Simpan Logbook"}
+                                            {saving ? "Menyimpan..." : compressingVideo ? "Mengompresi video..." : editingItem ? "Simpan Perubahan" : "Simpan Logbook"}
                                         </button>
                                     </div>
                                 </form>

@@ -13,9 +13,11 @@ export default function YoutubeActivityPlayer({ url, title, className = '' }) {
     const container = containerRef.current;
     if (!container) return undefined;
     if (!('IntersectionObserver' in window)) {
-      setIsVisible(true);
-      setHasEnteredViewport(true);
-      return undefined;
+      const timeoutId = window.setTimeout(() => {
+        setIsVisible(true);
+        setHasEnteredViewport(true);
+      }, 0);
+      return () => window.clearTimeout(timeoutId);
     }
 
     const observer = new IntersectionObserver(([entry]) => {

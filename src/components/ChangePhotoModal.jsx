@@ -161,29 +161,15 @@ export default function ChangePhotoModal({ isOpen, onClose, currentPhoto, userNa
       payload.append('foto', selectedFile);
       payload.append('pas_foto', selectedFile);
 
-      // Attempt to save to backend API endpoints
+      // Attempt to save to backend API endpoint
       let savedUser = null;
       try {
-        const response = await api.post('/pendaftaran/me/foto', payload, {
+        const response = await api.post('/me/update', payload, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
         savedUser = response.data?.data?.user || response.data?.user || response.data?.data;
       } catch {
-        try {
-          const response = await api.post('/me/foto', payload, {
-            headers: { 'Content-Type': 'multipart/form-data' },
-          });
-          savedUser = response.data?.data?.user || response.data?.user || response.data?.data;
-        } catch {
-          try {
-            const response = await api.post('/user/foto', payload, {
-              headers: { 'Content-Type': 'multipart/form-data' },
-            });
-            savedUser = response.data?.data?.user || response.data?.user || response.data?.data;
-          } catch {
-            // Endpoints may vary on local/dev; local persistence serves as fail-safe
-          }
-        }
+        // Local persistence serves as fail-safe
       }
 
       // 3. Update localStorage and trigger global custom event

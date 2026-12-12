@@ -6,7 +6,6 @@ import {
     Calendar, 
     Users, 
     Clock, 
-    UserCheck, 
     Plus, 
     GraduationCap, 
     Building2, 
@@ -223,8 +222,8 @@ function Periode() {
 
     useEffect(() => {
         if (role === "admin" || role === "administrator") {
-            setScheduleLoading(false);
-            return undefined;
+            const timeoutId = window.setTimeout(() => setScheduleLoading(false), 0);
+            return () => window.clearTimeout(timeoutId);
         }
 
         let cancelled = false;
@@ -292,18 +291,6 @@ function Periode() {
         tanggalMulai: "",
         tanggalSelesai: ""
     });
-
-    const handleOpenEditPeriode = () => {
-        setEditPeriodeForm({
-            pembimbing: activePeriode.pembimbing || "",
-            waktuMulai: activePeriode.waktuMulai || "08:00",
-            waktuSelesai: activePeriode.waktuSelesai || "17:00",
-            status: activePeriode.status || "Aktif",
-            tanggalMulai: activePeriode.tanggalMulai || "",
-            tanggalSelesai: activePeriode.tanggalSelesai || ""
-        });
-        setIsEditPeriodeModalOpen(true);
-    };
 
     const handleSaveEditPeriode = (e) => {
         e.preventDefault();

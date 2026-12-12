@@ -17,13 +17,16 @@ function Magang() {
         try {
             const response = await api.get("/magang");
             setMagangs(response.data || []);
-        } catch (requestError) {
+        } catch {
             setError("Gagal memuat data magang.");
         }
     };
 
     useEffect(() => {
-        loadMagang();
+        const timeoutId = window.setTimeout(() => {
+            void loadMagang();
+        }, 0);
+        return () => window.clearTimeout(timeoutId);
     }, []);
 
     const updateForm = (event) => {

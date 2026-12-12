@@ -2,12 +2,13 @@ import { Outlet } from 'react-router-dom';
 import Sidebar from '../../components/Sidebar';
 
 export default function AdminLayout() {
-  let loggedInUser = {};
-  try {
-    loggedInUser = JSON.parse(localStorage.getItem('user') || '{}');
-  } catch {
-    loggedInUser = {};
-  }
+  const loggedInUser = (() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || '{}');
+    } catch {
+      return {};
+    }
+  })();
 
   return (
     <div style={{ display: 'flex', minHeight: '100vh', fontFamily: "'Inter', 'Segoe UI', Arial, sans-serif", background: '#f4f6fb' }}>

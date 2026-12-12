@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Activity, ArrowUpRight, CalendarDays, CalendarRange, ClipboardList, Download, FileSpreadsheet, FileText, Filter, Globe, MapPin, RefreshCw, Users, UserRoundCheck } from "lucide-react";
+import { Activity, ArrowUpRight, CalendarDays, CalendarRange, ClipboardList, Download, FileSpreadsheet, FileText, Filter, Globe, GraduationCap, MapPin, RefreshCw, Users, UserRoundCheck } from "lucide-react";
 import { jsPDF } from "jspdf";
 import api from "../../services/api";
 import "./AdminDashboard.css";
 
 const menuLinks = [
   ["Pendaftaran Magang", "/admin/pendaftaran"],
+  ["Kelola Peserta", "/admin/peserta"],
   ["Kelola Periode", "/admin/periode"],
   ["Kelola Pembimbing", "/admin/pembimbing"],
   ["Lokasi Absensi", "/admin/lokasi"],
-  ["Akun Peserta", "/admin/akun-peserta"],
   ["Absensi Magang", "/riwayat"],
+  ["Logbook Harian", "/logbook"],
   ["Tugas Magang", "/tugas"],
   ["Laporan Magang", "/laporan"],
   ["Pengelolaan Landing Page", "/admin/landing-page"],
@@ -22,23 +23,66 @@ const listFrom = (response) => {
   return Array.isArray(data) ? data : [];
 };
 const toDate = (value) => value ? String(value).slice(0, 10) : "";
-const recordDate = (item) => toDate(item.tanggal || item.created_at || item.tanggal_mulai || item.date);
+const recordDate = (item) => toDate(item.tanggal || item.tgl_submit || item.created_at || item.tanggal_mulai || item.date);
 const inRange = (item, start, end) => {
   const date = recordDate(item);
   return (!start || (date && date >= start)) && (!end || (date && date <= end));
 };
 
+const todayIso = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
 const moneyDate = (date) => date ? new Date(`${date}T00:00:00`).toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" }) : "Semua tanggal";
-const statusOf = (item) => item.status || item.status_pendaftaran || "Belum ditentukan";
-const participantName = (item) => item.user?.name || item.user?.nama || item.peserta?.name || item.nama || "-";
+const statusOf = (item) => item.status || item.status_pendaftaran || item.status_laporan || "Belum ditentukan";
+const participantName = (item) => item.user?.name || item.user?.nama || item.peserta?.name || item.nama_peserta || item.nama || "-";
+const periodStatusOf = (period, today = todayIso()) => {
+  if (period?.status) return period.status;
+  const start = toDate(period?.tanggal_mulai);
+  const end = toDate(period?.tanggal_selesai);
+  if (end && end < today) return "Selesai";
+  if (start && start > today) return "Akan Datang";
+  if (start || end) return "Aktif";
+  return "-";
+};
+const participantAutoStatus = (item, today = todayIso()) => {
+  const end = toDate(item.periode?.tanggal_selesai || item.tanggal_selesai);
+  if (end) return end < today ? "Alumni" : "Aktif";
+  return item.status === "Alumni" ? "Alumni" : "Aktif";
+};
+const periodYearOf = (periode) => {
+  const start = toDate(periode?.tanggal_mulai).slice(0, 4);
+  const end = toDate(periode?.tanggal_selesai).slice(0, 4);
+  if (start && end && start !== end) return `${start}/${end}`;
+  return start || end || "-";
+};
 
-function filterByPeriod(item, selectedPeriod) {
+function filterByPeriod(item, selectedPeriod, userPeriodMap) {
   if (!selectedPeriod) return true;
-  return String(item.periode_id || item.periode?.id || item.pendaftaran?.periode_id || "") === String(selectedPeriod);
+  const directPeriod = item.periode_id || item.periode?.id || item.pendaftaran?.periode_id;
+  if (directPeriod) return String(directPeriod) === String(selectedPeriod);
+  const userId = item.user_id || item.id_peserta || item.user?.id;
+  if (userId && userPeriodMap?.has(String(userId))) {
+    return String(userPeriodMap.get(String(userId))) === String(selectedPeriod);
+  }
+  return false;
 }
 
 export default function AdminDashboard() {
-  const [data, setData] = useState({ registrations: [], periods: [], interns: [], attendance: [], tasks: [], supervisors: [], locations: [] });
+  const [data, setData] = useState({
+    registrations: [],
+    periods: [],
+    interns: [],
+    attendance: [],
+    logbooks: [],
+    tasks: [],
+    reports: [],
+    supervisors: [],
+    locations: [],
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [periodId, setPeriodId] = useState("");
@@ -49,42 +93,75 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    Promise.allSettled([
-      api.get("/pendaftaran"), api.get("/periode"), api.get("/magang"), api.get("/absensi"), api.get("/tugas"), api.get("/admin/pembimbing"), api.get("/lokasi-absensi"),
-    ]).then((results) => {
+    const timeoutId = window.setTimeout(() => {
       if (!active) return;
-      const names = ["pendaftaran", "periode", "peserta magang", "absensi", "tugas", "pembimbing", "lokasi absensi"];
-      const failures = results.flatMap((result, index) => result.status === "rejected" ? [names[index]] : []);
-      setData({
-        registrations: results[0].status === "fulfilled" ? listFrom(results[0].value) : [],
-        periods: results[1].status === "fulfilled" ? listFrom(results[1].value) : [],
-        interns: results[2].status === "fulfilled" ? listFrom(results[2].value) : [],
-        attendance: results[3].status === "fulfilled" ? listFrom(results[3].value) : [],
-        tasks: results[4].status === "fulfilled" ? listFrom(results[4].value) : [],
-        supervisors: results[5].status === "fulfilled" ? listFrom(results[5].value) : [],
-        locations: results[6].status === "fulfilled" ? listFrom(results[6].value) : [],
+      setLoading(true);
+      Promise.allSettled([
+        api.get("/pendaftaran"),
+        api.get("/periode"),
+        api.get("/magang"),
+        api.get("/absensi"),
+        api.get("/logbook"),
+        api.get("/tugas"),
+        api.get("/v1/laporan-magang"),
+        api.get("/admin/pembimbing"),
+        api.get("/lokasi-absensi"),
+      ]).then((results) => {
+        if (!active) return;
+        const names = ["pendaftaran", "periode", "peserta magang", "absensi", "logbook", "tugas", "laporan magang", "pembimbing", "lokasi absensi"];
+        const failures = results.flatMap((result, index) => result.status === "rejected" ? [names[index]] : []);
+        setData({
+          registrations: results[0].status === "fulfilled" ? listFrom(results[0].value) : [],
+          periods: results[1].status === "fulfilled" ? listFrom(results[1].value) : [],
+          interns: results[2].status === "fulfilled" ? listFrom(results[2].value) : [],
+          attendance: results[3].status === "fulfilled" ? listFrom(results[3].value) : [],
+          logbooks: results[4].status === "fulfilled" ? listFrom(results[4].value) : [],
+          tasks: results[5].status === "fulfilled" ? listFrom(results[5].value) : [],
+          reports: results[6].status === "fulfilled" ? listFrom(results[6].value) : [],
+          supervisors: results[7].status === "fulfilled" ? listFrom(results[7].value) : [],
+          locations: results[8].status === "fulfilled" ? listFrom(results[8].value) : [],
+        });
+        setError(failures.length ? `Sebagian data belum dapat dimuat: ${failures.join(", ")}. Coba muat ulang.` : "");
+        setLoading(false);
       });
-      setError(failures.length ? `Sebagian data belum dapat dimuat: ${failures.join(", ")}. Coba muat ulang.` : "");
-      setLoading(false);
-    });
-    return () => { active = false; };
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+    };
   }, [refreshKey]);
 
-  const filtered = useMemo(() => ({
-    registrations: data.registrations.filter((item) => filterByPeriod(item, periodId) && inRange(item, dateStart, dateEnd)),
-    periods: data.periods.filter((item) => !periodId || String(item.id) === String(periodId)),
-    interns: data.interns.filter((item) => filterByPeriod(item, periodId) && inRange(item, dateStart, dateEnd)),
-    attendance: data.attendance.filter((item) => filterByPeriod(item, periodId) && inRange(item, dateStart, dateEnd)),
-    tasks: data.tasks.filter((item) => filterByPeriod(item, periodId) && inRange(item, dateStart, dateEnd)),
-    supervisors: data.supervisors,
-    locations: data.locations,
-  }), [data, periodId, dateStart, dateEnd]);
+  const filtered = useMemo(() => {
+    const userPeriodMap = new Map();
+    data.registrations.forEach((reg) => {
+      if (reg.user_id && reg.periode_id) {
+        userPeriodMap.set(String(reg.user_id), reg.periode_id);
+      }
+    });
 
-  const activeInterns = filtered.interns.filter((item) => String(statusOf(item)).toLowerCase().includes("aktif")).length ||
-    filtered.registrations.filter((item) => String(statusOf(item)).toLowerCase() === "pemagang aktif").length;
+    const registrations = data.registrations.filter((item) => filterByPeriod(item, periodId, userPeriodMap) && inRange(item, dateStart, dateEnd));
+    const managedParticipants = registrations.filter((item) => item.status === "Pemagang Aktif" || item.status === "Alumni");
+
+    return {
+      registrations,
+      managedParticipants,
+      periods: data.periods.filter((item) => !periodId || String(item.id) === String(periodId)),
+      interns: data.interns.filter((item) => filterByPeriod(item, periodId, userPeriodMap) && inRange(item, dateStart, dateEnd)),
+      attendance: data.attendance.filter((item) => filterByPeriod(item, periodId, userPeriodMap) && inRange(item, dateStart, dateEnd)),
+      logbooks: data.logbooks.filter((item) => filterByPeriod(item, periodId, userPeriodMap) && inRange(item, dateStart, dateEnd)),
+      tasks: data.tasks.filter((item) => filterByPeriod(item, periodId, userPeriodMap) && inRange(item, dateStart, dateEnd)),
+      reports: data.reports.filter((item) => filterByPeriod(item, periodId, userPeriodMap) && inRange(item, dateStart, dateEnd)),
+      supervisors: data.supervisors,
+      locations: data.locations,
+    };
+  }, [data, periodId, dateStart, dateEnd]);
+
+  const currentDay = todayIso();
+  const activeInterns = filtered.managedParticipants.filter((item) => participantAutoStatus(item, currentDay) === "Aktif").length
+    || filtered.interns.filter((item) => String(statusOf(item)).toLowerCase().includes("aktif")).length;
+  const alumniInterns = filtered.managedParticipants.filter((item) => participantAutoStatus(item, currentDay) === "Alumni").length;
   const pending = filtered.registrations.filter((item) => /menunggu|pending|diproses/i.test(statusOf(item))).length;
-  const activePeriod = filtered.periods.find((item) => String(item.status || "").toLowerCase() === "aktif");
+  const activePeriod = filtered.periods.find((item) => periodStatusOf(item, currentDay).toLowerCase() === "aktif");
   const supervisorCount = filtered.supervisors.length || new Set(filtered.registrations.map((item) => item.pembimbing?.id || item.pembimbing_id).filter(Boolean)).size;
   const adminName = (() => { try { const user = JSON.parse(localStorage.getItem("user") || "{}"); return user.name || user.nama || "Administrator"; } catch { return "Administrator"; } })();
   const reportDate = new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
@@ -92,7 +169,8 @@ export default function AdminDashboard() {
   const exportExcel = async () => {
     setExporting("excel");
     try {
-      const ExcelJS = await import("exceljs");
+      const ExcelJSModule = await import("exceljs");
+      const ExcelJS = ExcelJSModule.default || ExcelJSModule;
       const workbook = new ExcelJS.Workbook();
       workbook.creator = "Portal Magang PAM TECHNO";
       workbook.created = new Date();
@@ -113,40 +191,78 @@ export default function AdminDashboard() {
         sheet.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6, column: columns.length } };
         return sheet;
       };
-      addSheet("Ringkasan", [{ header: "Komponen", width: 32, value: (x) => x[0] }, { header: "Jumlah / Keterangan", width: 42, value: (x) => x[1] }], [
-        ["Total pendaftaran", filtered.registrations.length], ["Menunggu tindak lanjut", pending], ["Peserta aktif", activeInterns],
-        ["Pembimbing terdata", supervisorCount], ["Periode", filtered.periods.length], ["Periode aktif", activePeriod?.nama_periode || "-"],
-        ["Catatan absensi", filtered.attendance.length], ["Tugas", filtered.tasks.length],
+      addSheet("Ringkasan", [{ header: "Komponen", width: 34, value: (x) => x[0] }, { header: "Jumlah / Keterangan", width: 42, value: (x) => x[1] }], [
+        ["Total pendaftaran", filtered.registrations.length],
+        ["Menunggu tindak lanjut", pending],
+        ["Peserta aktif", activeInterns],
+        ["Alumni magang", alumniInterns],
+        ["Pembimbing terdata", supervisorCount],
+        ["Periode terdaftar", filtered.periods.length],
+        ["Periode aktif", activePeriod?.nama_periode || "-"],
+        ["Lokasi absensi", filtered.locations.length],
+        ["Catatan absensi", filtered.attendance.length],
+        ["Logbook harian", filtered.logbooks.length],
+        ["Tugas magang", filtered.tasks.length],
+        ["Laporan magang", filtered.reports.length],
       ]);
       addSheet("Pendaftaran", [
         { header: "No", width: 8, value: (_, i) => i + 1 }, { header: "Nama peserta", width: 28, value: (x) => participantName(x) },
         { header: "NIM", width: 18, value: (x) => x.user?.nim || x.nim || "-" }, { header: "Asal instansi", width: 28, value: (x) => x.asal_instansi || "-" },
         { header: "Periode", width: 24, value: (x) => x.periode?.nama_periode || "-" }, { header: "Pembimbing", width: 24, value: (x) => x.pembimbing?.name || x.pembimbing?.nama || "-" },
         { header: "Status", width: 22, value: statusOf }, { header: "Tanggal daftar", width: 18, value: (x) => recordDate(x) },
-      ], filtered.registrations);
+      ], [...filtered.registrations]);
+      addSheet("Kelola Peserta", [
+        { header: "No", width: 8, value: (_, i) => i + 1 },
+        { header: "Nama peserta", width: 28, value: (x) => participantName(x) },
+        { header: "NPM / NIM", width: 18, value: (x) => x.user?.nim || x.nim || "-" },
+        { header: "Asal sekolah", width: 28, value: (x) => x.asal_instansi || "-" },
+        { header: "Tahun periode", width: 16, value: (x) => periodYearOf(x.periode) },
+        { header: "Periode magang", width: 24, value: (x) => x.periode?.nama_periode || "-" },
+        { header: "Pembimbing", width: 24, value: (x) => x.pembimbing?.name || x.pembimbing?.nama || "-" },
+        { header: "Status", width: 16, value: (x) => participantAutoStatus(x, currentDay) },
+      ], [...filtered.managedParticipants]);
       addSheet("Absensi", [
         { header: "No", width: 8, value: (_, i) => i + 1 }, { header: "Peserta", width: 28, value: (x) => participantName(x) },
         { header: "Tanggal", width: 18, value: (x) => recordDate(x) }, { header: "Status", width: 20, value: statusOf },
         { header: "Jam masuk", width: 16, value: (x) => x.jam_masuk || x.waktu_masuk || "-" }, { header: "Jam pulang", width: 16, value: (x) => x.jam_pulang || x.waktu_pulang || "-" },
-      ], filtered.attendance);
+      ], [...filtered.attendance]);
+      addSheet("Logbook Harian", [
+        { header: "No", width: 8, value: (_, i) => i + 1 },
+        { header: "Tanggal", width: 16, value: (x) => recordDate(x) },
+        { header: "Peserta", width: 26, value: (x) => participantName(x) },
+        { header: "Kategori", width: 18, value: (x) => x.kategori || "-" },
+        { header: "Judul kegiatan", width: 38, value: (x) => x.judul_kegiatan || "-" },
+        { header: "Status", width: 22, value: statusOf },
+        { header: "Verifikator", width: 24, value: (x) => x.nama_verifikator || x.verifier?.name || "-" },
+      ], [...filtered.logbooks]);
       addSheet("Tugas", [
         { header: "No", width: 8, value: (_, i) => i + 1 }, { header: "Nama tugas", width: 34, value: (x) => x.judul || x.nama_tugas || x.nama || "-" },
         { header: "Periode", width: 24, value: (x) => x.periode?.nama_periode || "-" }, { header: "Dibuat", width: 18, value: (x) => recordDate(x) },
         { header: "Jumlah submisi", width: 18, value: (x) => x.submisi?.length ?? 0 },
-      ], filtered.tasks);
+      ], [...filtered.tasks]);
+      addSheet("Laporan Magang", [
+        { header: "No", width: 8, value: (_, i) => i + 1 },
+        { header: "Judul laporan", width: 36, value: (x) => x.judul_laporan || "-" },
+        { header: "Peserta", width: 26, value: (x) => participantName(x) },
+        { header: "Asal instansi", width: 26, value: (x) => x.asal_instansi || "-" },
+        { header: "Kategori", width: 16, value: (x) => x.kategori_laporan || "-" },
+        { header: "Tanggal submit", width: 18, value: (x) => recordDate(x) },
+        { header: "Status", width: 22, value: statusOf },
+        { header: "Nilai akhir", width: 16, value: (x) => x.penilaian?.nilai_akhir ?? "-" },
+      ], [...filtered.reports]);
       addSheet("Periode", [
         { header: "No", width: 8, value: (_, i) => i + 1 }, { header: "Nama periode", width: 28, value: (x) => x.nama_periode || x.nama || "-" },
         { header: "Mulai", width: 18, value: (x) => toDate(x.tanggal_mulai) }, { header: "Selesai", width: 18, value: (x) => toDate(x.tanggal_selesai) },
-        { header: "Status", width: 18, value: (x) => x.status || "-" },
-      ], filtered.periods);
+        { header: "Status", width: 18, value: (x) => periodStatusOf(x, currentDay) },
+      ], [...filtered.periods]);
       addSheet("Pembimbing", [
         { header: "No", width: 8, value: (_, i) => i + 1 }, { header: "Nama", width: 28, value: (x) => x.name || x.nama || "-" },
         { header: "Email", width: 32, value: (x) => x.email || "-" }, { header: "No. HP", width: 20, value: (x) => x.no_hp || x.telepon || "-" },
-      ], filtered.supervisors);
+      ], [...filtered.supervisors]);
       addSheet("Lokasi Absensi", [
         { header: "No", width: 8, value: (_, i) => i + 1 }, { header: "Nama lokasi", width: 30, value: (x) => x.nama_lokasi || x.nama || x.name || "-" },
         { header: "Alamat", width: 48, value: (x) => x.alamat || "-" }, { header: "Pembimbing", width: 28, value: (x) => x.pembimbing?.name || x.pembimbing?.nama || "-" },
-      ], filtered.locations);
+      ], [...filtered.locations]);
       const buffer = await workbook.xlsx.writeBuffer();
       const url = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       const link = document.createElement("a"); link.href = url; link.download = `rekap-admin-magang-${new Date().toISOString().slice(0, 10)}.xlsx`; link.click(); URL.revokeObjectURL(url);
@@ -188,25 +304,57 @@ export default function AdminDashboard() {
         y += 5;
       };
       section("RINGKASAN", [
-        ["Total pendaftaran", filtered.registrations.length], ["Menunggu tindak lanjut", pending], ["Peserta aktif", activeInterns],
-        ["Pembimbing terdata", supervisorCount], ["Periode aktif", activePeriod?.nama_periode || "-"], ["Catatan absensi", filtered.attendance.length], ["Tugas", filtered.tasks.length],
+        ["Total pendaftaran", filtered.registrations.length],
+        ["Menunggu tindak lanjut", pending],
+        ["Peserta aktif", activeInterns],
+        ["Alumni magang", alumniInterns],
+        ["Pembimbing terdata", supervisorCount],
+        ["Periode aktif", activePeriod?.nama_periode || "-"],
+        ["Lokasi absensi", filtered.locations.length],
+        ["Catatan absensi", filtered.attendance.length],
+        ["Logbook harian", filtered.logbooks.length],
+        ["Tugas magang", filtered.tasks.length],
+        ["Laporan magang", filtered.reports.length],
       ], [{ label: "Komponen", width: 90, value: (r) => r[0] }, { label: "Jumlah / keterangan", width: 80, value: (r) => r[1] }]);
       section("PENDAFTARAN", filtered.registrations, [
         { label: "Nama", width: 48, value: participantName }, { label: "NIM", width: 30, value: (x) => x.user?.nim || x.nim || "-" },
         { label: "Instansi", width: 48, value: (x) => x.asal_instansi || "-" }, { label: "Periode", width: 40, value: (x) => x.periode?.nama_periode || "-" },
         { label: "Status", width: 40, value: statusOf }, { label: "Tanggal", width: 34, value: recordDate },
       ]);
+      section("KELOLA PESERTA", filtered.managedParticipants, [
+        { label: "Nama Peserta", width: 48, value: participantName },
+        { label: "NPM / NIM", width: 28, value: (x) => x.user?.nim || x.nim || "-" },
+        { label: "Asal Sekolah", width: 48, value: (x) => x.asal_instansi || "-" },
+        { label: "Tahun Periode", width: 44, value: (x) => `${periodYearOf(x.periode)} - ${x.periode?.nama_periode || "-"}` },
+        { label: "Pembimbing", width: 42, value: (x) => x.pembimbing?.name || x.pembimbing?.nama || "-" },
+        { label: "Status", width: 26, value: (x) => participantAutoStatus(x, currentDay) },
+      ]);
       section("ABSENSI", filtered.attendance, [
         { label: "Peserta", width: 58, value: participantName }, { label: "Tanggal", width: 40, value: recordDate },
         { label: "Status", width: 45, value: statusOf }, { label: "Masuk", width: 35, value: (x) => x.jam_masuk || x.waktu_masuk || "-" }, { label: "Pulang", width: 35, value: (x) => x.jam_pulang || x.waktu_pulang || "-" },
+      ]);
+      section("LOGBOOK HARIAN", filtered.logbooks, [
+        { label: "Tanggal", width: 32, value: recordDate },
+        { label: "Peserta", width: 48, value: participantName },
+        { label: "Kategori", width: 32, value: (x) => x.kategori || "-" },
+        { label: "Judul Kegiatan", width: 85, value: (x) => x.judul_kegiatan || "-" },
+        { label: "Status", width: 38, value: statusOf },
       ]);
       section("TUGAS", filtered.tasks, [
         { label: "Nama tugas", width: 85, value: (x) => x.judul || x.nama_tugas || x.nama || "-" }, { label: "Periode", width: 55, value: (x) => x.periode?.nama_periode || "-" },
         { label: "Dibuat", width: 40, value: recordDate }, { label: "Submisi", width: 35, value: (x) => x.submisi?.length ?? 0 },
       ]);
+      section("LAPORAN MAGANG", filtered.reports, [
+        { label: "Judul Laporan", width: 65, value: (x) => x.judul_laporan || "-" },
+        { label: "Peserta", width: 44, value: participantName },
+        { label: "Kategori", width: 28, value: (x) => x.kategori_laporan || "-" },
+        { label: "Submit", width: 32, value: recordDate },
+        { label: "Status", width: 38, value: statusOf },
+        { label: "Nilai", width: 24, value: (x) => x.penilaian?.nilai_akhir ?? "-" },
+      ]);
       section("PERIODE", filtered.periods, [
         { label: "Nama periode", width: 75, value: (x) => x.nama_periode || x.nama || "-" }, { label: "Mulai", width: 45, value: (x) => toDate(x.tanggal_mulai) },
-        { label: "Selesai", width: 45, value: (x) => toDate(x.tanggal_selesai) }, { label: "Status", width: 45, value: (x) => x.status || "-" },
+        { label: "Selesai", width: 45, value: (x) => toDate(x.tanggal_selesai) }, { label: "Status", width: 45, value: (x) => periodStatusOf(x, currentDay) },
       ]);
       section("PEMBIMBING", filtered.supervisors, [
         { label: "Nama", width: 65, value: (x) => x.name || x.nama || "-" }, { label: "Email", width: 75, value: (x) => x.email || "-" }, { label: "No. HP", width: 55, value: (x) => x.no_hp || x.telepon || "-" },
@@ -231,7 +379,7 @@ export default function AdminDashboard() {
     { label: "Tugas Magang", value: filtered.tasks.length, icon: FileText },
     { label: "Lokasi Absensi", value: filtered.locations.length, icon: CalendarDays },
   ];
-  const quickLinkIcons = [ClipboardList, CalendarRange, UserRoundCheck, MapPin, Users, CalendarDays, FileText, Activity, Globe];
+  const quickLinkIcons = [ClipboardList, GraduationCap, CalendarRange, UserRoundCheck, MapPin, CalendarDays, FileText, ClipboardList, Activity, Globe];
   const registrationStatuses = Object.entries(filtered.registrations.reduce((acc, item) => {
     const label = statusOf(item);
     acc[label] = (acc[label] || 0) + 1;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Send, Lock, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
 

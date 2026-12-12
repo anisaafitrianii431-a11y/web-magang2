@@ -7,7 +7,7 @@ import DetailAktivitas from '../components/landing/DetailAktivitas';
 import LoginForm from '../components/landing/LoginForm';
 import RegisterForm from '../components/landing/RegisterForm';
 import Footer from '../components/landing/Footer';
-import { LogIn, UserPlus, Zap, ArrowLeft } from 'lucide-react';
+import { LogIn, UserPlus, ArrowLeft } from 'lucide-react';
 import { getRoleHome, getStoredUser } from '../utils/auth';
 import api from '../services/api';
 

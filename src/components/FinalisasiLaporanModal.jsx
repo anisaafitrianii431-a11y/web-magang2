@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../services/api';
 
 const endpoint = '/v1/laporan-magang';
@@ -35,7 +35,7 @@ export default function FinalisasiLaporanModal({
     laporan.link_google_doc || laporan.riwayat_revisi?.some((revision) => revision.link_google_doc)
   );
 
-  const setSourceDocument = async (bytes, label) => {
+  const setSourceDocument = useCallback(async (bytes, label) => {
     const { PDFDocument } = await import('pdf-lib');
     const document = await PDFDocument.load(bytes);
     const totalPages = document.getPageCount();
@@ -45,18 +45,19 @@ export default function FinalisasiLaporanModal({
     setPageCount(totalPages);
     setSourceLabel(label);
     const savedPlacement = laporan.final_pdf_placement || {};
-    const currentPlacement = placementInitializedRef.current ? placement : {
-      ...defaultPlacement,
-      ...savedPlacement,
-      page: Number(savedPlacement.page ?? totalPages - 1),
-    };
-    const nextPlacement = {
-      ...currentPlacement,
-      page: Math.min(Math.max(Number(currentPlacement.page), 0), totalPages - 1),
-    };
-    placementInitializedRef.current = true;
-    setPlacement(nextPlacement);
-  };
+    setPlacement((current) => {
+      const basePlacement = placementInitializedRef.current ? current : {
+        ...defaultPlacement,
+        ...savedPlacement,
+        page: Number(savedPlacement.page ?? totalPages - 1),
+      };
+      placementInitializedRef.current = true;
+      return {
+        ...basePlacement,
+        page: Math.min(Math.max(Number(basePlacement.page), 0), totalPages - 1),
+      };
+    });
+  }, [laporan.final_pdf_placement]);
 
   useEffect(() => {
     let active = true;
@@ -134,16 +135,19 @@ export default function FinalisasiLaporanModal({
     return () => {
       active = false;
     };
-  }, [laporan.file_laporan_pdf, laporan.id_laporan, googleDocAvailable]);
+  }, [laporan.file_laporan_pdf, laporan.id_laporan, googleDocAvailable, setSourceDocument]);
 
   useEffect(() => {
     if (!signature) {
-      setSignatureUrl('');
-      return undefined;
+      const timeoutId = window.setTimeout(() => setSignatureUrl(''), 0);
+      return () => window.clearTimeout(timeoutId);
     }
     const url = URL.createObjectURL(signature);
-    setSignatureUrl(url);
-    return () => URL.revokeObjectURL(url);
+    const timeoutId = window.setTimeout(() => setSignatureUrl(url), 0);
+    return () => {
+      window.clearTimeout(timeoutId);
+      URL.revokeObjectURL(url);
+    };
   }, [signature]);
 
   useEffect(() => {
@@ -244,28 +248,6 @@ export default function FinalisasiLaporanModal({
   const handlePlacementPageChange = (page) => {
     setPlacement((current) => ({ ...current, page }));
     clearPreview();
-  };
-
-  const handleLoadGoogleDocPdf = async () => {
-    setIsLoadingSource(true);
-    setError('');
-    clearPreview();
-
-    try {
-      const response = await api.get(`${endpoint}/${laporan.id_laporan}/google-doc-pdf`, {
-        responseType: 'blob',
-      });
-      const bytes = new Uint8Array(await response.data.arrayBuffer());
-      await setSourceDocument(bytes, 'Google Docs/Drive versi terbaru');
-    } catch (requestError) {
-      const responseData = requestError.response?.data;
-      const message = responseData instanceof Blob
-        ? (await responseData.text()).match(/"message"\s*:\s*"([^"]+)"/)?.[1]
-        : responseData?.message;
-      setError(message || 'PDF terbaru dari Google Docs/Drive gagal dimuat. Periksa izin berbagi dokumen.');
-    } finally {
-      setIsLoadingSource(false);
-    }
   };
 
   const generateFinalPdf = async () => {
@@ -402,19 +384,9 @@ export default function FinalisasiLaporanModal({
             Sumber PDF: <strong>{sourceLabel}</strong>
           </p>
           {(error || submitError) && (
-            <p role="alert" style={{ color: '#b91c1c' }}>{error || submitError}</p>
-          )}
-
-          {googleDocAvailable && (
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={handleLoadGoogleDocPdf}
-              disabled={isLoadingSource || isSaving}
-              style={{ marginBottom: '1rem' }}
-            >
-              {isLoadingSource ? 'Memuat PDF...' : 'Gunakan versi terbaru dari Google Docs/Drive'}
-            </button>
+            <div role="alert" style={{ color: '#991b1b', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '10px', padding: '10px 14px', marginBottom: '12px', fontSize: '13px', lineHeight: 1.5 }}>
+              {error || submitError}
+            </div>
           )}
 
           {isLoadingAssets ? (

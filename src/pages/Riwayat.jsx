@@ -106,6 +106,7 @@ function Riwayat() {
     const [reviewMessage, setReviewMessage] = useState("");
     const [reviewingId, setReviewingId] = useState(null);
     const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
+    const [dayFilter, setDayFilter] = useState("");
     const [selectedParticipant, setSelectedParticipant] = useState("all");
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("");
@@ -134,6 +135,26 @@ function Riwayat() {
         }
     });
 
+    const fetchAttendance = useCallback(async () => {
+        const endpoint = role === "admin" || role === "pembimbing" ? "/absensi" : "/absensi-saya";
+        const response = await api.get(endpoint);
+        const responseData = response.data?.data || response.data || [];
+        return Array.isArray(responseData) ? responseData : [];
+    }, [role]);
+
+    const loadData = useCallback(async () => {
+        setLoading(true);
+        try {
+            const attendance = await fetchAttendance();
+            setError("");
+            setData(attendance);
+        } catch (requestError) {
+            setError(requestError.response?.data?.message || "Data absensi gagal dimuat. Pastikan server API aktif lalu muat ulang halaman.");
+        } finally {
+            setLoading(false);
+        }
+    }, [fetchAttendance]);
+
     const handleDownloadReplyLetter = async () => {
         setDownloadingLetter(true);
         try {
@@ -158,26 +179,6 @@ function Riwayat() {
             setDownloadingLetter(false);
         }
     };
-
-    const fetchAttendance = useCallback(async () => {
-        const endpoint = role === "admin" || role === "pembimbing" ? "/absensi" : "/absensi-saya";
-        const response = await api.get(endpoint);
-        const responseData = response.data?.data || response.data || [];
-        return Array.isArray(responseData) ? responseData : [];
-    }, [role]);
-
-    const loadData = useCallback(async () => {
-        setLoading(true);
-        try {
-            const attendance = await fetchAttendance();
-            setError("");
-            setData(attendance);
-        } catch (requestError) {
-            setError(requestError.response?.data?.message || "Data absensi gagal dimuat. Pastikan server API aktif lalu muat ulang halaman.");
-        } finally {
-            setLoading(false);
-        }
-    }, [fetchAttendance]);
 
     useEffect(() => {
         let cancelled = false;
@@ -391,6 +392,9 @@ function Riwayat() {
         if (activeMonth) {
             scopedData = scopedData.filter((item) => String(item.tanggal || "").slice(0, 7) === activeMonth);
         }
+        if (dayFilter) {
+            scopedData = scopedData.filter((item) => formatDate(item.tanggal).day.toLowerCase() === dayFilter.toLowerCase());
+        }
         if ((role === "pembimbing" || role === "admin") && selectedParticipant !== "all") {
             const selectedObj = participantsList.find((p) => p.code === selectedParticipant);
             scopedData = scopedData.filter((item) => {
@@ -443,12 +447,15 @@ function Riwayat() {
             pending,
             percentage,
         };
-    }, [data, activeMonth, selectedParticipant, participantsList, role]);
+    }, [data, dayFilter, activeMonth, selectedParticipant, participantsList, role]);
 
     const filteredData = useMemo(() => {
         let result = data;
         if (activeMonth) {
             result = result.filter((item) => String(item.tanggal || "").slice(0, 7) === activeMonth);
+        }
+        if (dayFilter) {
+            result = result.filter((item) => formatDate(item.tanggal).day.toLowerCase() === dayFilter.toLowerCase());
         }
         if ((role === "pembimbing" || role === "admin") && selectedParticipant !== "all") {
             const selectedObj = participantsList.find((p) => p.code === selectedParticipant);
@@ -497,7 +504,7 @@ function Riwayat() {
             });
         }
         return result;
-    }, [data, activeMonth, selectedParticipant, participantsList, role, searchQuery, statusFilter]);
+    }, [data, dayFilter, activeMonth, selectedParticipant, participantsList, role, searchQuery, statusFilter]);
 
     const displayedData = filteredData;
 
@@ -604,8 +611,9 @@ function Riwayat() {
         setExportError("");
 
         try {
-            const ExcelJS = await import("exceljs");
-            const workbook = new ExcelJS.default.Workbook();
+            const ExcelJSModule = await import("exceljs");
+            const ExcelJS = ExcelJSModule.default || ExcelJSModule;
+            const workbook = new ExcelJS.Workbook();
             workbook.creator = "Portal Magang PAM-TECHNO";
             workbook.created = new Date();
 
@@ -2021,12 +2029,13 @@ function Riwayat() {
                         )}
 
                         {/* 5. Reset Filter Button */}
-                        {(searchQuery || statusFilter || selectedParticipant !== "all" || selectedMonth !== currentMonthStr) && (
+                        {(searchQuery || statusFilter || dayFilter || selectedParticipant !== "all" || selectedMonth !== currentMonthStr) && (
                             <button
                                 type="button"
                                 onClick={() => {
                                     setSearchQuery("");
                                     setStatusFilter("");
+                                    setDayFilter("");
                                     setSelectedParticipant("all");
                                     setSelectedMonth(currentMonthStr);
                                 }}
@@ -2127,9 +2136,10 @@ function Riwayat() {
                                             {displayedData.length} Catatan
                                         </span>
                                     </div>
-                                    {(searchQuery || statusFilter || selectedMonth || (selectedParticipant !== "all" && (role === "admin" || role === "pembimbing"))) && (
+                                    {(searchQuery || statusFilter || dayFilter || selectedMonth || (selectedParticipant !== "all" && (role === "admin" || role === "pembimbing"))) && (
                                         <span style={{ fontSize: "11.5px", color: "#64748b", marginTop: "2px", display: "block" }}>
                                             {selectedMonth && `Bulan: ${selectedMonth} `}
+                                            {dayFilter && `• Hari: ${dayFilter} `}
                                             {searchQuery && `• "${searchQuery}" `}
                                             {statusFilter && `• Status: ${statusFilter} `}
                                             {selectedParticipant !== "all" && `• Filter Peserta`}
@@ -2463,16 +2473,17 @@ function Riwayat() {
                                                     </div>
                                                     <h4>Belum Ada Catatan Absensi</h4>
                                                     <p style={{ maxWidth: "420px", margin: "0 auto 16px" }}>
-                                                        {searchQuery || statusFilter || selectedMonth
-                                                            ? `Tidak ada data absensi yang sesuai dengan kriteria filter ${selectedMonth ? `pada bulan ${selectedMonth}` : ""}.`
+                                                        {searchQuery || statusFilter || dayFilter || selectedMonth
+                                                            ? `Tidak ada data absensi yang sesuai dengan kriteria filter ${selectedMonth ? `pada bulan ${selectedMonth}` : ""}${dayFilter ? ` hari ${dayFilter}` : ""}.`
                                                             : "Data riwayat absensi akan tercatat secara otomatis setiap kali Anda melakukan presensi harian."}
                                                     </p>
-                                                    {(searchQuery || statusFilter || selectedMonth !== currentMonthStr || selectedParticipant !== "all") && (
+                                                    {(searchQuery || statusFilter || dayFilter || selectedMonth !== currentMonthStr || selectedParticipant !== "all") && (
                                                         <button
                                                             type="button"
                                                             onClick={() => {
                                                                 setSearchQuery("");
                                                                 setStatusFilter("");
+                                                                setDayFilter("");
                                                                 setSelectedParticipant("all");
                                                                 setSelectedMonth(currentMonthStr);
                                                             }}

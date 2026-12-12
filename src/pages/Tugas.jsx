@@ -8,7 +8,6 @@ import {
   UploadCloud,
   Download,
   Edit3,
-  MessageSquare,
   Award,
   AlertCircle,
   CheckCircle2,
@@ -18,9 +17,7 @@ import {
   Eye,
   BookOpen,
   Trash2,
-  Filter,
-  RefreshCw,
-  Sparkles
+  RefreshCw
 } from 'lucide-react';
 import api from '../api';
 import Login from './Login';
@@ -40,8 +37,8 @@ function formatDeadlineInfo(deadlineString) {
   const diffHours = Math.abs(diffMs) / (1000 * 60 * 60);
   const diffDays = Math.floor(diffHours / 24);
 
-  let badgeText = '';
-  let badgeType = 'normal';
+  let badgeText;
+  let badgeType;
 
   if (isPast) {
     badgeText = 'Tenggat Waktu Berakhir';
